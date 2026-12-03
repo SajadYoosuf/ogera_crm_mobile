@@ -111,6 +111,10 @@ PointSender postPointSender(
       await post(path, {
         'latitude': point.latitude,
         'longitude': point.longitude,
+        'accuracy_m': point.accuracyM,
+        // Device time the fix was taken (UTC, ISO 8601). The server keeps this,
+        // so a point uploaded late still lands at the right time on the route.
+        'recorded_at': point.recordedAt.toUtc().toIso8601String(),
       });
       return UploadOutcome.sent;
     } on DioException catch (e) {

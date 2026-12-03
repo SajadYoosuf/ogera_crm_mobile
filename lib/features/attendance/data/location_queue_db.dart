@@ -22,11 +22,13 @@ class LocationQueueDb {
       options: OpenDatabaseOptions(
         version: version,
         onCreate: _onCreate,
+        onOpen: (db) => db.execute('PRAGMA journal_mode=WAL'),
       ),
     );
   }
 
   static Future<void> _onCreate(Database db, int version) async {
+    await db.execute('PRAGMA journal_mode=WAL');
     await db.execute('''
       CREATE TABLE location_points (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,

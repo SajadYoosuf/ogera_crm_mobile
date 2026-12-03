@@ -1,4 +1,19 @@
-enum SessionStatus { unknown, noSession, active }
+enum SessionStatus { unknown, unavailable, noSession, active, closedToday }
+
+/// Result of a check-in attempt.
+enum CheckinOutcome {
+  /// A new session was opened.
+  created,
+
+  /// The server already had an open session today. Continue live sharing.
+  resumed,
+
+  /// Today's session was already closed. No new check-in is allowed today.
+  alreadyClosed,
+
+  /// Request failed. The error message is in state.error.
+  failed,
+}
 enum MovementState { moving, idle, connectionLost }
 enum NetworkState { online, offline }
 
@@ -12,6 +27,9 @@ class AttendanceState {
   final bool isThrottled;
   final bool isLoading;
   final String? error;
+  /// True after the server returned 403 on check-in. Shows the "not available
+  /// for this role" card instead of the check-in button.
+  final bool checkinForbidden;
 
   const AttendanceState({
     this.sessionStatus = SessionStatus.unknown,
@@ -23,6 +41,7 @@ class AttendanceState {
     this.isThrottled = false,
     this.isLoading = false,
     this.error,
+    this.checkinForbidden = false,
   });
 
   AttendanceState copyWith({
@@ -35,6 +54,7 @@ class AttendanceState {
     bool? isThrottled,
     bool? isLoading,
     String? error,
+    bool? checkinForbidden,
   }) =>
       AttendanceState(
         sessionStatus: sessionStatus ?? this.sessionStatus,
@@ -46,5 +66,6 @@ class AttendanceState {
         isThrottled: isThrottled ?? this.isThrottled,
         isLoading: isLoading ?? this.isLoading,
         error: error,
+        checkinForbidden: checkinForbidden ?? this.checkinForbidden,
       );
 }

@@ -4,8 +4,10 @@ class AuthState {
   final AuthStatus status;
   final String? employeeId;
   final String? tenantSlug;
-  final String?   roleSlug;
+  final String? roleSlug;
   final String? name;
+  final String? email;
+  final String? companyName;
   final String? error;
   final bool isLoading;
 
@@ -15,11 +17,13 @@ class AuthState {
     this.tenantSlug,
     this.roleSlug,
     this.name,
+    this.email,
+    this.companyName,
     this.error,
     this.isLoading = false,
   });
 
-  bool get isFieldStaff => roleSlug == 'sales_executive' ;
+  bool get isFieldStaff => roleSlug == 'sales_executive';
 
   AuthState copyWith({
     AuthStatus? status,
@@ -27,6 +31,8 @@ class AuthState {
     String? tenantSlug,
     String? roleSlug,
     String? name,
+    String? email,
+    String? companyName,
     String? error,
     bool? isLoading,
   }) =>
@@ -36,6 +42,8 @@ class AuthState {
         tenantSlug: tenantSlug ?? this.tenantSlug,
         roleSlug: roleSlug ?? this.roleSlug,
         name: name ?? this.name,
+        email: email ?? this.email,
+        companyName: companyName ?? this.companyName,
         error: error,
         isLoading: isLoading ?? this.isLoading,
       );

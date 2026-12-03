@@ -5,6 +5,7 @@ import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
 import '../models/auth_state.dart';
 
+
 class AuthProvider extends ChangeNotifier {
   AuthState _state = const AuthState();
 
@@ -39,6 +40,8 @@ class AuthProvider extends ChangeNotifier {
       _emit(_state.copyWith(status: AuthStatus.unauthenticated));
       return;
     }
+    // Wire the 401 → logout interceptor now that we have a valid session.
+    ApiClient.onUnauthorized = logout;
     // The JWT carries only sub, tenant and phf, so role and name come from /auth/me.
     await _loadProfile();
   }
@@ -50,7 +53,9 @@ class AuthProvider extends ChangeNotifier {
       _emit(_state.copyWith(
         employeeId: employee['id']?.toString(),
         name: employee['name']?.toString(),
+        email: employee['email']?.toString(),
         roleSlug: employee['role_slug']?.toString(),
+        companyName: _companyName(res.data),
       ));
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
@@ -84,8 +89,12 @@ class AuthProvider extends ChangeNotifier {
         tenantSlug: claims['tenant']?.toString(),
         roleSlug: employee['role_slug']?.toString(),
         name: employee['name']?.toString(),
+        email: employee['email']?.toString(),
+        companyName: _companyName(res.data),
         isLoading: false,
       ));
+      // Wire the 401 → logout interceptor for the new session.
+      ApiClient.onUnauthorized = logout;
     } on DioException catch (e) {
       _emit(_state.copyWith(
         isLoading: false,
@@ -94,7 +103,15 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  static String? _companyName(Object? body) {
+    final company = body is Map ? body['company'] : null;
+    return company is Map ? company['name']?.toString() : null;
+  }
+
   Future<void> logout() async {
+    // Clear the callback first to prevent re-entrant logout if the token
+    // clear itself triggers a network call that returns 401.
+    ApiClient.onUnauthorized = null;
     await apiClient.clearToken();
     _emit(const AuthState(status: AuthStatus.unauthenticated));
   }

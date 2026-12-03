@@ -17,3 +17,18 @@ String formatDistance(double metres) {
   if (metres < 1000) return '${metres.round()} m';
   return '${(metres / 1000).toStringAsFixed(1)} km';
 }
+
+/// "7h 42m", "45m", or "—" when unknown.
+String formatDuration(int? minutes) {
+  if (minutes == null) return '—';
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
+  return h == 0 ? '${m}m' : '${h}h ${m.toString().padLeft(2, '0')}m';
+}
+
+/// "Tue, 1 Dec 2026".
+String formatLongDate(DateTime d) {
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]} ${d.year}';
+}

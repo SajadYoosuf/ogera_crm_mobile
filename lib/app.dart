@@ -7,7 +7,7 @@ import 'features/auth/providers/auth_provider.dart';
 import 'features/auth/screens/login_screen.dart';
 import 'features/attendance/providers/attendance_provider.dart';
 import 'features/attendance/providers/location_queue_provider.dart';
-import 'features/attendance/screens/home_screen.dart';
+import 'main_shell.dart';
 import 'core/permissions/location_permission_provider.dart';
 
 class OgeraCrmApp extends StatelessWidget {
@@ -45,7 +45,7 @@ class _AppGate extends StatelessWidget {
       case AuthStatus.unauthenticated:
         return const LoginScreen();
       case AuthStatus.authenticated:
-        return const HomeScreen();
+        return const MainShell();
     }
   }
 }

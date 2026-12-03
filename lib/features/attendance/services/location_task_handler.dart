@@ -1,11 +1,13 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../../core/net_log.dart';
 import '../data/geo_math.dart';
 import '../data/location_point.dart';
 import '../data/location_queue_db.dart';
 import '../data/location_queue_repository.dart';
 import '../data/location_uploader.dart';
+import '../data/today_session.dart';
 
 /// Keys used to pass config from main isolate → task isolate.
 class _Keys {
@@ -29,6 +31,7 @@ class _Keys {
 class LocationTaskHandler extends TaskHandler {
   static const _distanceThresholdM = 50.0;
   static const _maxAccuracyM = 100.0;
+  static const _heartbeatEvery = Duration(seconds: 60);
 
   String _attendancePath = '';
   Dio? _dio;
@@ -42,22 +45,31 @@ class LocationTaskHandler extends TaskHandler {
     final baseUrl =
         await FlutterForegroundTask.getData<String>(key: _Keys.baseUrl) ?? '';
     _attendancePath =
-        await FlutterForegroundTask.getData<String>(key: _Keys.attendancePath) ??
-            '';
+        await FlutterForegroundTask.getData<String>(
+          key: _Keys.attendancePath,
+        ) ??
+        '';
     final locationPath =
         await FlutterForegroundTask.getData<String>(key: _Keys.locationPath) ??
-            '';
+        '';
 
-    final dio = Dio(BaseOptions(
-      baseUrl: baseUrl,
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 10),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-    ));
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 10),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ),
+    );
     _dio = dio;
+    dio.interceptors.add(NetLogInterceptor('bg'));
+    logNet(
+      'bg',
+      'service started, base=$baseUrl location=$locationPath attendance=$_attendancePath',
+    );
 
     final repo = LocationQueueRepository(await LocationQueueDb.open());
     _repo = repo;
@@ -104,23 +116,53 @@ class LocationTaskHandler extends TaskHandler {
           timeLimit: const Duration(seconds: 8),
         ),
       );
-    } catch (_) {
+    } catch (error) {
+      logNet('bg', 'GPS error: $error');
       pos = null;
     }
 
-    if (pos != null && pos.accuracy <= _maxAccuracyM) {
+    if (pos == null) {
+      logNet('bg', 'GPS: no fix this tick');
+    } else if (pos.accuracy > _maxAccuracyM) {
+      logNet(
+        'bg',
+        'GPS: fix dropped, accuracy ${pos.accuracy.toStringAsFixed(0)} m > $_maxAccuracyM m',
+      );
+    } else {
       final last = await repo.latest();
       final movedM = last == null
           ? double.infinity
           : haversineMeters(
-              last.latitude, last.longitude, pos.latitude, pos.longitude);
-      if (movedM >= _distanceThresholdM) {
-        await repo.add(LocationPoint.pending(
-          latitude: pos.latitude,
-          longitude: pos.longitude,
-          accuracyM: pos.accuracy,
-          recordedAt: DateTime.now().toUtc(),
-        ));
+              last.latitude,
+              last.longitude,
+              pos.latitude,
+              pos.longitude,
+            );
+      logNet(
+        'bg',
+        'GPS fix lat=${pos.latitude} lng=${pos.longitude} accuracy=${pos.accuracy.toStringAsFixed(0)} m, moved ${movedM.isInfinite ? 'first point' : '${movedM.toStringAsFixed(1)} m'} since last saved',
+      );
+      // Heartbeat: when stationary, still save one point every 60 s so the
+      // server can tell "standing still" from "phone offline".
+      final heartbeatDue = last != null &&
+          DateTime.now().toUtc().difference(last.recordedAt) >= _heartbeatEvery;
+      if (movedM >= _distanceThresholdM || heartbeatDue) {
+        await repo.add(
+          LocationPoint.pending(
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            accuracyM: pos.accuracy,
+            recordedAt: DateTime.now().toUtc(),
+          ),
+        );
+        logNet(
+          'bg',
+          movedM >= _distanceThresholdM
+              ? 'saved to queue (moved)'
+              : 'saved to queue (heartbeat, stationary)',
+        );
+      } else {
+        logNet('bg', 'not saved: moved less than $_distanceThresholdM m, heartbeat not due');
       }
     }
 
@@ -132,6 +174,16 @@ class LocationTaskHandler extends TaskHandler {
     if (uploader == null) return;
     try {
       final result = await uploader.flush();
+      if (result.sent +
+              result.rejected +
+              (result.offline ? 1 : 0) +
+              (result.unauthorized ? 1 : 0) >
+          0) {
+        logNet(
+          'bg',
+          'upload round: sent=${result.sent} rejected=${result.rejected} offline=${result.offline} unauthorized=${result.unauthorized}',
+        );
+      }
       FlutterForegroundTask.sendDataToMain({
         'flush': {'offline': result.offline},
       });
@@ -146,10 +198,7 @@ class LocationTaskHandler extends TaskHandler {
   Future<bool> _isSessionOpen() async {
     try {
       final res = await _dio!.get(_attendancePath);
-      final data = res.data as Map<String, dynamic>?;
-      if (data == null || data['session'] == null) return false;
-      final session = data['session'] as Map<String, dynamic>;
-      return session['check_out_time'] == null;
+      return parseTodaySession(res.data)?.isOpen ?? false;
     } catch (_) {
       // Offline at startup: assume open. The next tick re-checks nothing
       // here, so the session is verified again on the next start.

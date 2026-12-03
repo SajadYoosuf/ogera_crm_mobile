@@ -1,10 +1,17 @@
 class AppConstants {
-  static const String apiBaseUrl = 'http://localhost:8000/api/v1';
+  // Backend base URL, overridable per build so the phone reaches the same backend as the web.
+  // "localhost" is the phone itself, so pings never reach the PC backend unless this is set, e.g.
+  //   flutter run --dart-define=API_BASE_URL=http://192.168.0.103:8000/api/v1
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://localhost:8000/api/v1',
+  );
 
   // Attendance endpoints
   static const String checkinPath = '/attendance/checkin';
   static const String checkoutPath = '/attendance/checkout';
   static const String attendanceTodayPath = '/attendance/today';
+  static const String attendanceMonthPath = '/attendance/month';
 
   // Location endpoint
   static const String locationPingPath = '/staff/location';

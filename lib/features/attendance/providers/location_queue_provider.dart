@@ -117,12 +117,13 @@ class LocationQueueProvider extends ChangeNotifier {
     if (repo == null) return;
     try {
       _counts = await repo.counts();
-      _recent = (await repo.recent(limit: 3));
-      _trail = (await repo.recent(limit: 40)).reversed.toList();
-
       final now = DateTime.now();
       final startOfDay = DateTime(now.year, now.month, now.day);
-      final today = await repo.since(startOfDay.toUtc());
+      // Today only. Yesterday's route must never show on the cards.
+      final today = await repo.since(startOfDay.toUtc()); // oldest first
+      final newTrail = today.length > 40 ? today.sublist(today.length - 40) : today;
+      if (_trailDiffers(newTrail)) _trail = newTrail;
+      _recent = today.reversed.take(3).toList(); // newest first
       _uploadedToday =
           today.where((p) => p.status == PointStatus.sent).length;
       _distanceTodayM = _pathLengthM(today);
@@ -130,6 +131,14 @@ class LocationQueueProvider extends ChangeNotifier {
       // Database busy. Keep the last values.
     }
     _safeNotify();
+  }
+
+  bool _trailDiffers(List<LocationPoint> next) {
+    if (next.length != _trail.length) return true;
+    if (next.isEmpty) return false;
+    final a = next.last;
+    final b = _trail.last;
+    return a.id != b.id || a.status != b.status;
   }
 
   static double _pathLengthM(List<LocationPoint> points) {

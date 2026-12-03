@@ -1,15 +1,26 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:provider/provider.dart';
 import '../../../core/theme.dart';
 import '../data/format.dart';
 import '../data/location_point.dart';
+import '../providers/attendance_provider.dart';
+import '../services/address_service.dart';
 
-/// The hero card: a schematic map with the saved trail and the current
-/// position, then the area name and accuracy.
+/// The hero card: a street map (OpenStreetMap tiles) with today's route, a
+/// direction arrow route, the current position and a recenter button.
 ///
-/// The map is drawn locally (no tiles), so it costs no network and loads
-/// instantly on a weak connection.
+/// The current position comes from a fresh high-accuracy GPS fix (taken now
+/// and every 15 s while live), not from the last saved point. Saved points
+/// are only written after the phone moves 50 m, so they can be far behind.
+///
+/// When not checked in, with no points today, the card shows an empty state
+/// with no map and no coordinates.
 class LiveLocationCard extends StatefulWidget {
   const LiveLocationCard({
     super.key,
@@ -21,7 +32,7 @@ class LiveLocationCard extends StatefulWidget {
   });
 
   final bool isLive;
-  final List<LocationPoint> trail; // oldest first
+  final List<LocationPoint> trail; // today only, oldest first
   final String? placeName;
   final bool hasPermission;
   final bool offline;
@@ -30,44 +41,240 @@ class LiveLocationCard extends StatefulWidget {
   State<LiveLocationCard> createState() => _LiveLocationCardState();
 }
 
-class _LiveLocationCardState extends State<LiveLocationCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
+class _LiveLocationCardState extends State<LiveLocationCard> {
+  static const _defaultCenter = LatLng(11.2588, 75.7804); // Kozhikode fallback
+  static const _followZoom = 16.0;
+  static const _directionSegments = 40; // arrows drawn on the last N segments
+  static const _pollEvery = Duration(seconds: 15);
+  static const _cardHeight = 240.0;
+
+  final MapController _map = MapController();
+  final AddressService _addressService = AddressService();
+  bool _mapReady = false;
+  bool _locating = false;
+  Position? _fix; // latest GPS fix taken on this screen
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
-    if (widget.isLive) _pulse.repeat();
+    if (widget.isLive) _startPolling();
   }
 
   @override
   void didUpdateWidget(covariant LiveLocationCard old) {
     super.didUpdateWidget(old);
-    if (widget.isLive && !_pulse.isAnimating) {
-      _pulse.repeat();
-    } else if (!widget.isLive && _pulse.isAnimating) {
-      _pulse.stop();
+    if (widget.isLive && _poll == null) {
+      _startPolling();
+    } else if (!widget.isLive) {
+      _stopPolling();
+    }
+
+    final newest = widget.trail.isEmpty ? null : widget.trail.last;
+    final prev = old.trail.isEmpty ? null : old.trail.last;
+    final moved = newest != null &&
+        (prev == null ||
+            prev.latitude != newest.latitude ||
+            prev.longitude != newest.longitude);
+    final target = _current?.at;
+    if (_mapReady && moved && widget.isLive && target != null) {
+      // Keep the current position centred as new points arrive.
+      _map.move(target, _map.camera.zoom);
     }
   }
 
   @override
   void dispose() {
-    _pulse.dispose();
+    _poll?.cancel();
+    _map.dispose();
     super.dispose();
   }
 
+  // ── Position ───────────────────────────────────────────────────────────
+
+  void _startPolling() {
+    _refreshFix();
+    _poll = Timer.periodic(_pollEvery, (_) => _refreshFix());
+  }
+
+  void _stopPolling() {
+    _poll?.cancel();
+    _poll = null;
+    _fix = null;
+    if (mounted) context.read<AttendanceProvider>().updateAddress(null);
+  }
+
+  /// One high-accuracy GPS reading. Null when GPS is off, not permitted or
+  /// too slow. The caller decides what to show then.
+  Future<Position?> _readFix() async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: AndroidSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 10),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _refreshFix() async {
+    final p = await _readFix();
+    if (p == null || !mounted) return;
+    setState(() => _fix = p);
+    final address = await _addressService.reverseGeocode(p.latitude, p.longitude);
+    if (mounted) {
+      context.read<AttendanceProvider>().updateAddress(
+            address ?? AddressService.formatCoords(p.latitude, p.longitude),
+          );
+    }
+  }
+
+  /// The newest known position: the GPS fix, or the last saved point if that
+  /// is newer. This is what the marker, the text and recenter all use.
+  ({LatLng at, double? accuracyM, DateTime time})? get _current {
+    final last = widget.trail.isEmpty ? null : widget.trail.last;
+    final fix = _fix;
+    if (fix != null && (last == null || fix.timestamp.isAfter(last.recordedAt))) {
+      return (
+        at: LatLng(fix.latitude, fix.longitude),
+        accuracyM: fix.accuracy,
+        time: fix.timestamp,
+      );
+    }
+    if (last == null) return null;
+    return (
+      at: LatLng(last.latitude, last.longitude),
+      accuracyM: last.accuracyM,
+      time: last.recordedAt,
+    );
+  }
+
+  Future<void> _recenter() async {
+    if (_locating || !_mapReady) return;
+    setState(() => _locating = true);
+    final p = await _readFix();
+    if (!mounted) return;
+    final target = p != null ? LatLng(p.latitude, p.longitude) : _current?.at;
+    setState(() {
+      _locating = false;
+      if (p != null) _fix = p;
+    });
+    if (target != null) _map.move(target, _followZoom);
+    if (p == null && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+        content: Text('GPS not ready. Showing your last saved point.'),
+      ));
+    }
+  }
+
+  // ── Drawing helpers ────────────────────────────────────────────────────
+
+  Color get _routeColor =>
+      widget.isLive ? AppColors.accentGreen : AppColors.textMuted;
+
+  /// Compass bearing in degrees (0 = north, clockwise) from [a] to [b].
+  static double _bearing(LatLng a, LatLng b) {
+    final lat1 = a.latitude * math.pi / 180;
+    final lat2 = b.latitude * math.pi / 180;
+    final dLon = (b.longitude - a.longitude) * math.pi / 180;
+    final y = math.sin(dLon) * math.cos(lat2);
+    final x = math.cos(lat1) * math.sin(lat2) -
+        math.sin(lat1) * math.cos(lat2) * math.cos(dLon);
+    return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
+  }
+
+  /// Direction of travel, from the last two different saved points.
+  double? get _heading {
+    final pts = widget.trail;
+    if (pts.length < 2) return null;
+    final last = LatLng(pts.last.latitude, pts.last.longitude);
+    for (var i = pts.length - 2; i >= 0; i--) {
+      final p = LatLng(pts[i].latitude, pts[i].longitude);
+      if (p.latitude != last.latitude || p.longitude != last.longitude) {
+        return _bearing(p, last);
+      }
+    }
+    return null;
+  }
+
+  List<Marker> _buildMarkers() {
+    final markers = <Marker>[];
+    final pts = [
+      for (final p in widget.trail) LatLng(p.latitude, p.longitude),
+    ];
+
+    // Direction arrows at the middle of recent segments.
+    final start = math.max(1, pts.length - _directionSegments);
+    for (var i = start; i < pts.length; i++) {
+      if (i.isOdd && i != pts.length - 1) continue; // thin them out
+      final a = pts[i - 1];
+      final b = pts[i];
+      if (a.latitude == b.latitude && a.longitude == b.longitude) continue;
+      final mid = LatLng(
+        (a.latitude + b.latitude) / 2,
+        (a.longitude + b.longitude) / 2,
+      );
+      markers.add(Marker(
+        point: mid,
+        width: 22,
+        height: 22,
+        child: Transform.rotate(
+          angle: _bearing(a, b) * math.pi / 180,
+          child: Icon(Icons.arrow_upward_rounded,
+              size: 18, color: _routeColor.withValues(alpha: 0.85)),
+        ),
+      ));
+    }
+
+    // Large current-position marker with a heading arrow.
+    final current = _current;
+    if (current != null) {
+      final heading = _heading;
+      markers.add(Marker(
+        point: current.at,
+        width: 64,
+        height: 64,
+        child: Container(
+          decoration: BoxDecoration(
+            color: _routeColor,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 4),
+            boxShadow: const [
+              BoxShadow(blurRadius: 8, color: Colors.black38),
+            ],
+          ),
+          child: Center(
+            child: heading == null
+                ? const Icon(Icons.my_location, color: Colors.white, size: 30)
+                : Transform.rotate(
+                    angle: heading * math.pi / 180,
+                    child: const Icon(Icons.arrow_upward_rounded,
+                        color: Colors.white, size: 34),
+                  ),
+          ),
+        ),
+      ));
+    }
+    return markers;
+  }
+
   String get _title {
-    if (!widget.isLive) return 'Not tracked yet';
+    if (!widget.isLive) {
+      return widget.trail.isEmpty ? 'Not checked in' : 'Checked out for today';
+    }
     if (!widget.hasPermission) return 'Location permission is off';
     return widget.placeName ?? 'Finding your area…';
   }
 
   @override
   Widget build(BuildContext context) {
-    final last = widget.trail.isEmpty ? null : widget.trail.last;
+    final current = _current;
+    final empty = !widget.isLive && widget.trail.isEmpty;
+    final trailPoints = [
+      for (final p in widget.trail) LatLng(p.latitude, p.longitude),
+    ];
 
     return Container(
       width: double.infinity,
@@ -81,28 +288,87 @@ class _LiveLocationCardState extends State<LiveLocationCard>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: 170,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: _pulse,
-                    builder: (_, _) => CustomPaint(
-                      painter: _TrailPainter(
-                        points: widget.trail,
-                        live: widget.isLive,
-                        t: _pulse.value,
+            height: _cardHeight,
+            child: empty
+                ? const _EmptyMap()
+                : Stack(
+                    children: [
+                      Positioned.fill(
+                        child: FlutterMap(
+                          mapController: _map,
+                          options: MapOptions(
+                            initialCenter: current?.at ?? _defaultCenter,
+                            initialZoom: _followZoom,
+                            backgroundColor: const Color(0xFFE4EBE6),
+                            interactionOptions: const InteractionOptions(
+                              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+                            ),
+                            onMapReady: () {
+                              _mapReady = true;
+                              _recenter();
+                            },
+                          ),
+                          children: [
+                            TileLayer(
+                              urlTemplate:
+                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName: 'com.ogera.ogera_crm_mobile',
+                            ),
+                            if (trailPoints.length > 1)
+                              PolylineLayer(
+                                polylines: [
+                                  Polyline(
+                                    points: trailPoints,
+                                    color: _routeColor.withValues(alpha: 0.8),
+                                    strokeWidth: 5,
+                                  ),
+                                ],
+                              ),
+                            MarkerLayer(markers: _buildMarkers()),
+                          ],
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        left: 10,
+                        top: 10,
+                        child: _MapChip(isLive: widget.isLive, offline: widget.offline),
+                      ),
+                      Positioned(
+                        right: 10,
+                        top: 10,
+                        child: Material(
+                          color: Colors.white,
+                          shape: const CircleBorder(),
+                          elevation: 3,
+                          child: IconButton(
+                            tooltip: 'Recenter on my location',
+                            onPressed: widget.isLive ? _recenter : null,
+                            icon: _locating
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.my_location,
+                                    color: AppColors.textBody),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 6,
+                        bottom: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          color: Colors.white70,
+                          child: Text(
+                            '© OpenStreetMap',
+                            style: GoogleFonts.dmSans(
+                                fontSize: 9, color: AppColors.textMuted),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Positioned(
-                  left: 10,
-                  top: 10,
-                  child: _MapChip(isLive: widget.isLive, offline: widget.offline),
-                ),
-              ],
-            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -129,12 +395,14 @@ class _LiveLocationCardState extends State<LiveLocationCard>
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  last == null
-                      ? 'Live location starts when you check in.'
-                      : '${last.latitude.toStringAsFixed(5)}, '
-                          '${last.longitude.toStringAsFixed(5)}'
-                          '${last.accuracyM == null ? '' : ' · ±${last.accuracyM!.round()} m'}'
-                          ' · ${formatClock(last.recordedAt)}',
+                  current == null
+                      ? (widget.isLive
+                          ? 'Getting your GPS position…'
+                          : 'Live location starts when you check in.')
+                      : '${current.at.latitude.toStringAsFixed(5)}, '
+                          '${current.at.longitude.toStringAsFixed(5)}'
+                          '${current.accuracyM == null ? '' : ' · ±${current.accuracyM!.round()} m'}'
+                          ' · ${formatClock(current.time)}',
                   style: GoogleFonts.dmSans(
                     fontSize: 12.5,
                     color: AppColors.textMuted,
@@ -150,6 +418,31 @@ class _LiveLocationCardState extends State<LiveLocationCard>
   }
 }
 
+/// Shown when not checked in and no points today. No map, no coordinates.
+class _EmptyMap extends StatelessWidget {
+  const _EmptyMap();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.surfaceMuted,
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.location_off_outlined,
+              size: 34, color: AppColors.textFaint),
+          const SizedBox(height: 8),
+          Text(
+            'Your live map appears after check-in',
+            style: GoogleFonts.dmSans(fontSize: 12.5, color: AppColors.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _MapChip extends StatelessWidget {
   const _MapChip({required this.isLive, required this.offline});
   final bool isLive;
@@ -157,7 +450,6 @@ class _MapChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final live = isLive && !offline;
     final color = !isLive
         ? AppColors.textMuted
         : offline
@@ -184,7 +476,7 @@ class _MapChip extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            live ? 'Live' : label,
+            label,
             style: GoogleFonts.dmSans(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
@@ -195,121 +487,4 @@ class _MapChip extends StatelessWidget {
       ),
     );
   }
-}
-
-class _TrailPainter extends CustomPainter {
-  _TrailPainter({
-    required this.points,
-    required this.live,
-    required this.t,
-  });
-
-  final List<LocationPoint> points;
-  final bool live;
-  final double t; // 0..1 pulse phase
-
-  static const _bg = Color(0xFFE4EBE6);
-  static const _bgOff = Color(0xFFECEEED);
-  static const _green = Color(0xFF0E7A4F);
-  static const _amber = Color(0xFFE0A03A);
-  static const _red = Color(0xFFC94A4A);
-  static const _grey = Color(0xFF9AA0A6);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = live ? _bg : _bgOff);
-
-    // Schematic street grid. Not real roads.
-    final grid = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 6;
-    for (double x = 30; x < size.width; x += 88) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    for (double y = 24; y < size.height; y += 56) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-
-    if (points.isEmpty) return;
-
-    var minLat = points.first.latitude, maxLat = minLat;
-    var minLng = points.first.longitude, maxLng = minLng;
-    for (final p in points) {
-      minLat = math.min(minLat, p.latitude);
-      maxLat = math.max(maxLat, p.latitude);
-      minLng = math.min(minLng, p.longitude);
-      maxLng = math.max(maxLng, p.longitude);
-    }
-    const pad = 30.0;
-    final spanLat = math.max(maxLat - minLat, 0.0004);
-    final spanLng = math.max(maxLng - minLng, 0.0004);
-    final scale = math.min(
-      (size.width - 2 * pad) / spanLng,
-      (size.height - 2 * pad) / spanLat,
-    );
-    final dx = (size.width - spanLng * scale) / 2;
-    final dy = (size.height - spanLat * scale) / 2;
-
-    Offset project(LocationPoint p) => Offset(
-          dx + (p.longitude - minLng) * scale,
-          size.height - (dy + (p.latitude - minLat) * scale),
-        );
-
-    if (points.length > 1) {
-      final path = Path()..moveTo(project(points.first).dx, project(points.first).dy);
-      for (final p in points.skip(1)) {
-        final o = project(p);
-        path.lineTo(o.dx, o.dy);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = (live ? _green : _grey).withValues(alpha: 0.6)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..strokeJoin = StrokeJoin.round
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-
-    // Each saved point, coloured by its upload status.
-    for (final p in points.take(points.length - 1)) {
-      final o = project(p);
-      canvas.drawCircle(o, 3.5, Paint()..color = _statusColor(p));
-    }
-
-    final current = project(points.last);
-    if (live) {
-      canvas.drawCircle(
-        current,
-        8 + 16 * t,
-        Paint()..color = _green.withValues(alpha: (1 - t) * 0.35),
-      );
-    }
-    canvas.drawCircle(current, 6, Paint()..color = live ? _green : _grey);
-    canvas.drawCircle(
-      current,
-      6,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5,
-    );
-  }
-
-  Color _statusColor(LocationPoint p) {
-    if (!live) return _grey;
-    switch (p.status) {
-      case 'sent':
-        return _green;
-      case 'rejected':
-        return _red;
-      default:
-        return _amber;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _TrailPainter old) =>
-      old.t != t || old.live != live || !identical(old.points, points);
 }

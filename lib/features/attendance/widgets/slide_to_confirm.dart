@@ -2,23 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme.dart';
 
-/// Slide-to-confirm control for ending the field session.
-/// A slide, not a tap, so nobody checks out by accident.
-class SlideToCheckOut extends StatefulWidget {
-  const SlideToCheckOut({
+/// Slide-to-confirm control. A slide, not a tap, so nobody starts or ends a
+/// field session by accident. Used for both check-in and check-out.
+class SlideToConfirm extends StatefulWidget {
+  const SlideToConfirm({
     super.key,
+    required this.label,
+    required this.busyLabel,
     required this.onConfirmed,
+    this.color = AppColors.deepGreen,
+    this.icon = Icons.chevron_right_rounded,
     this.enabled = true,
   });
 
+  final String label;
+  final String busyLabel;
+  final Color color;
+  final IconData icon;
   final Future<void> Function() onConfirmed;
   final bool enabled;
 
   @override
-  State<SlideToCheckOut> createState() => _SlideToCheckOutState();
+  State<SlideToConfirm> createState() => _SlideToConfirmState();
 }
 
-class _SlideToCheckOutState extends State<SlideToCheckOut> {
+class _SlideToConfirmState extends State<SlideToConfirm> {
   static const _knob = 48.0;
   static const _inset = 6.0;
   static const _confirmAt = 0.85;
@@ -61,7 +69,7 @@ class _SlideToCheckOutState extends State<SlideToCheckOut> {
           child: Container(
             height: 60,
             decoration: BoxDecoration(
-              color: AppColors.deepGreen.withValues(alpha: active ? 1 : 0.5),
+              color: widget.color.withValues(alpha: active ? 1 : 0.5),
               borderRadius: BorderRadius.circular(18),
             ),
             child: Stack(
@@ -70,7 +78,7 @@ class _SlideToCheckOutState extends State<SlideToCheckOut> {
                   child: Opacity(
                     opacity: 1 - progress,
                     child: Text(
-                      _busy ? 'Checking out…' : 'Slide to check out',
+                      _busy ? widget.busyLabel : widget.label,
                       style: GoogleFonts.dmSans(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w600,
@@ -90,8 +98,8 @@ class _SlideToCheckOutState extends State<SlideToCheckOut> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(
-                      _busy ? Icons.hourglass_top_rounded : Icons.chevron_right_rounded,
-                      color: AppColors.deepGreen,
+                      _busy ? Icons.hourglass_top_rounded : widget.icon,
+                      color: widget.color,
                       size: 24,
                     ),
                   ),
