@@ -1,0 +1,95 @@
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
+import '../../../core/permissions/location_permission_provider.dart';
+import '../../../core/permissions/location_permission_state.dart';
+import '../widgets/permission_sheet.dart';
+
+/// A check-in is allowed only with a live position and "Allow all the time".
+class CheckinLocationResult {
+  final double latitude;
+  final double longitude;
+
+  const CheckinLocationResult({
+    required this.latitude,
+    required this.longitude,
+  });
+}
+
+/// Gate run when the user taps "Check in".
+///
+/// Returns a position only when location is "Allow all the time" and a fix is
+/// available. Returns null in every other case, and the user has been told why:
+///   - Foreground not granted: rationale sheet, then the OS dialog. If still
+///     not granted, the warning popup.
+///   - Only "while using the app": the warning popup, which opens Settings.
+///   - Position unavailable: a snackbar asks the user to try again outdoors.
+Future<CheckinLocationResult?> runCheckinPermissionFlow(
+    BuildContext context) async {
+  final perm = context.read<LocationPermissionProvider>();
+  var level = perm.state.level;
+
+  // ── Step 1: foreground ─────────────────────────────────────────────────
+  if (!level.hasAnyLocation) {
+    final agreed = await showForegroundPermissionSheet(context);
+    if (agreed == true) {
+      level = await perm.requestForeground();
+    }
+    if (!context.mounted) return null;
+    if (!level.hasAnyLocation) {
+      return _block(context, perm, notGrantedAtAll: true);
+    }
+  }
+
+  // ── Step 2: all the time ────────────────────────────────────────────────
+  if (level != LocationPermissionLevel.full) {
+    if (!context.mounted) return null;
+    return _block(context, perm, notGrantedAtAll: false);
+  }
+
+  // ── Step 3: live position ───────────────────────────────────────────────
+  Position? position;
+  try {
+    position = await Geolocator.getCurrentPosition(
+      locationSettings: AndroidSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 8),
+      ),
+    );
+  } catch (_) {
+    position = null;
+  }
+
+  if (position == null) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              "Couldn't get your location. Move to an open area and try again."),
+        ),
+      );
+    }
+    return null;
+  }
+
+  return CheckinLocationResult(
+    latitude: position.latitude,
+    longitude: position.longitude,
+  );
+}
+
+Future<CheckinLocationResult?> _block(
+  BuildContext context,
+  LocationPermissionProvider perm, {
+  required bool notGrantedAtAll,
+}) async {
+  if (!context.mounted) return null;
+  final openSettings = await showAllTheTimeRequiredPopup(
+    context,
+    notGrantedAtAll: notGrantedAtAll,
+  );
+  if (openSettings == true) {
+    await perm.requestBackground();
+  }
+  return null;
+}
