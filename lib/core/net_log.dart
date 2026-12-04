@@ -8,9 +8,15 @@ import 'package:flutter/foundation.dart';
 ///   [NET][app] <- 200 POST http://.../staff/location  data={ok: true, throttled: false}
 ///   [NET][bg]  x  500 POST ...  reply=...
 ///
-/// The Authorization header is never printed. Release builds print nothing.
+/// The Authorization header is never printed.
+///
+/// Release builds print nothing unless they are built with
+/// `--dart-define=NET_LOG=true` (for test phones only: the lines include
+/// latitude and longitude).
+const bool _netLogEnabled = bool.fromEnvironment('NET_LOG');
+
 void logNet(String tag, String message) {
-  if (kDebugMode) debugPrint('[NET][$tag] $message');
+  if (kDebugMode || _netLogEnabled) debugPrint('[NET][$tag] $message');
 }
 
 class NetLogInterceptor extends Interceptor {

@@ -8,27 +8,43 @@ import 'package:sqflite/sqflite.dart';
 class LocationQueueDb {
   LocationQueueDb._();
 
-  static const fileName = 'ogera_location_queue.db';
   static const version = 1;
+
+  /// Returns the filename for a specific employee, so each staff member gets
+  /// their own isolated queue file and never sees another person's pending points.
+  static String fileNameFor(String employeeId) =>
+      'ogera_location_queue_$employeeId.db';
 
   static Future<Database> open({
     String? path,
     DatabaseFactory? factory,
+    String? employeeId,
+    bool singleInstance = true,
   }) async {
     final dbFactory = factory ?? databaseFactory;
+    final fileName = employeeId != null
+        ? fileNameFor(employeeId)
+        : 'ogera_location_queue.db';
     final dbPath = path ?? p.join(await getDatabasesPath(), fileName);
     return dbFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
         version: version,
+        singleInstance: singleInstance,
+        // WAL must be set before any transaction starts. Setting it inside
+        // onCreate (which runs in a transaction) fails with SQLITE_ERROR.
+        // rawQuery, not execute: this pragma returns a row, and sqflite on
+        // Android rejects it through execute ("Queries can be performed using
+        // SQLiteDatabase query or rawQuery methods only").
+        onConfigure: (db) async {
+          await db.rawQuery('PRAGMA journal_mode=WAL');
+        },
         onCreate: _onCreate,
-        onOpen: (db) => db.execute('PRAGMA journal_mode=WAL'),
       ),
     );
   }
 
   static Future<void> _onCreate(Database db, int version) async {
-    await db.execute('PRAGMA journal_mode=WAL');
     await db.execute('''
       CREATE TABLE location_points (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,

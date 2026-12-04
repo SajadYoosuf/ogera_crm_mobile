@@ -297,7 +297,9 @@ class _LoginScreenState extends State<LoginScreen>
 
           if (error != null) ...[
             const SizedBox(height: 4),
-            _ErrorBanner(message: error),
+            _isSessionExpiry(error)
+                ? _InfoBanner(message: error)
+                : _ErrorBanner(message: error),
             const SizedBox(height: 16),
           ] else
             const SizedBox(height: 12),
@@ -339,6 +341,43 @@ class _LoginScreenState extends State<LoginScreen>
           ),
 
           const SizedBox(height: 28),
+        ],
+      ),
+    );
+  }
+}
+
+bool _isSessionExpiry(String error) => error.contains('expired');
+
+class _InfoBanner extends StatelessWidget {
+  final String message;
+  const _InfoBanner({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFFCC02).withAlpha(100)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline_rounded,
+              color: Color(0xFF7A5C00), size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: GoogleFonts.dmSans(
+                fontSize: 13,
+                color: const Color(0xFF7A5C00),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
         ],
       ),
     );

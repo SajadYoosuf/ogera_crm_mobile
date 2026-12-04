@@ -13,8 +13,8 @@ import '../providers/attendance_provider.dart';
 import '../providers/location_queue_provider.dart';
 import '../services/checkin_permission_flow.dart';
 import '../services/location_tracking_service.dart';
-import '../widgets/checkin_button.dart';
 import '../widgets/live_location_card.dart';
+import '../widgets/sharing_stopped_view.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/slide_to_confirm.dart';
 
@@ -27,6 +27,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _checkingIn = false;
+  // Location is still being shared although the server shows no open session.
+  bool _sharingLeftOn = false;
+  // Held so we can call reset() in dispose() without needing context.
+  LocationQueueProvider? _queue;
 
   @override
   void initState() {
@@ -40,6 +44,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     FlutterForegroundTask.removeTaskDataCallback(_onTaskData);
+    // Reset the queue so the next login opens the correct per-employee DB.
+    _queue?.reset();
     super.dispose();
   }
 
@@ -48,6 +54,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final flush = data['flush'];
     if (flush is Map) {
       context.read<LocationQueueProvider>().reportBackgroundFlush(offline: flush['offline'] == true);
+      if (flush['unauthorized'] == true) {
+        // JWT expired while tracking — log out so the user is taken to login.
+        context.read<AuthProvider>().logout(
+          reason: 'Your session expired. Please sign in again.',
+        );
+      }
     }
   }
 
@@ -56,20 +68,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _refreshAttendance();
       context.read<LocationQueueProvider>().syncNow();
+      // Re-check permission after the user returns from Settings.
+      // The LocationPermissionProvider also refreshes on resume; delay so its
+      // async _refresh() completes before we read the updated level.
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) _promptForPermission();
+      });
     }
   }
 
   Future<void> _bootstrap() async {
+    final auth = context.read<AuthProvider>().state;
     final attendance = context.read<AttendanceProvider>();
     final queue = context.read<LocationQueueProvider>();
-    await queue.start();
-    await attendance.fetchToday();
+    _queue = queue;
+    // Run in parallel to cut skeleton display time.
+    await Future.wait([
+      queue.start(auth.employeeId ?? 'unknown'),
+      attendance.fetchToday(),
+    ]);
     if (!mounted) return;
-    final staleMsg = await attendance.closeStaleSessionIfNeeded();
-    if (staleMsg != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(staleMsg)));
-    }
     await _ensureLiveSharing();
+    // Show "allow all the time" popup if location permission is insufficient.
+    // Small delay so the screen is fully painted before the dialog appears.
+    if (mounted) {
+      Future.delayed(const Duration(milliseconds: 400), () {
+        if (mounted) _promptForPermission();
+      });
+    }
+  }
+
+  /// The "check-in is blocked" popup is only for off-duty users. On duty, the
+  /// sharing-stopped view says what to do.
+  void _promptForPermission() {
+    final status = context.read<AttendanceProvider>().state.sessionStatus;
+    if (status == SessionStatus.active || _sharingLeftOn) return;
+    runStartupPermissionCheck(context);
   }
 
   Future<void> _refreshAttendance() async {
@@ -80,12 +114,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _ensureLiveSharing() async {
     final attendance = context.read<AttendanceProvider>();
-    if (attendance.state.sessionStatus != SessionStatus.active) return;
-    if (!await LocationTrackingService.isRunning && mounted) {
-      await LocationTrackingService.start(
-        canTrackBackground: context.read<LocationPermissionProvider>().state.canTrackInBackground,
-      );
+    final employeeId = context.read<AuthProvider>().state.employeeId ?? 'unknown';
+    final status = attendance.state.sessionStatus;
+    var leftOn = false;
+    if (status == SessionStatus.active) {
+      if (await LocationTrackingService.isRunning) {
+        await LocationTrackingService.refreshToken(employeeId);
+      } else {
+        await LocationTrackingService.start(employeeId: employeeId);
+      }
+    } else {
+      await LocationTrackingService.refreshToken(employeeId);
+      leftOn = await LocationTrackingService.isRunningFor(employeeId);
     }
+    if (mounted) setState(() => _sharingLeftOn = leftOn);
   }
 
   Future<void> _onCheckinTap() async {
@@ -118,7 +160,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     switch (outcome) {
       case CheckinOutcome.created:
         await queue.recordPoint(result.latitude, result.longitude);
-        await LocationTrackingService.start(canTrackBackground: true);
+        await LocationTrackingService.start(
+          employeeId: context.read<AuthProvider>().state.employeeId ?? 'unknown',
+        );
+        await LocationTrackingService.requestKeepAlivePermissions();
       case CheckinOutcome.resumed:
         await _ensureLiveSharing();
       case CheckinOutcome.alreadyClosed:
@@ -138,9 +183,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final attendance = context.read<AttendanceProvider>();
     final queue = context.read<LocationQueueProvider>();
     await queue.syncNow();
-    final ok = await attendance.checkOut();
-    if (!ok || !mounted) return;
+    final outcome = await attendance.checkOut();
+    if (outcome == CheckoutOutcome.failed) return;
     await LocationTrackingService.stop();
+    if (!mounted) return;
+    setState(() => _sharingLeftOn = false);
+    if (outcome == CheckoutOutcome.noOpenSession) {
+      _showInfo('No open session for today on the server. Location sharing stopped.');
+    }
   }
 
   @override
@@ -156,6 +206,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final qTrail    = context.select<LocationQueueProvider, List<LocationPoint>>((q) => q.trail);
 
     final isActive = attendance.sessionStatus == SessionStatus.active;
+    final stopped = isSharingStopped(
+      status: attendance.sessionStatus,
+      sharingLeftOn: _sharingLeftOn,
+      level: permission.level,
+    );
     final isUnknown = attendance.sessionStatus == SessionStatus.unknown;
 
     return Scaffold(
@@ -166,19 +221,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           children: [
             _HomeHeader(
               name: auth.name,
-              isActive: isActive,
+              isActive: isActive || _sharingLeftOn,
               isUnknown: isUnknown,
+              isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
             ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
-                children: [
+                children: stopped ? [
+                  SharingStoppedView(
+                    onOpenSettings: context.read<LocationPermissionProvider>().openSettings,
+                    checkoutSlider: SlideToConfirm(
+                      key: const ValueKey('slide-checkout-stopped'),
+                      label: 'Slide to check out',
+                      busyLabel: 'Checking out…',
+                      icon: Icons.logout_rounded,
+                      onConfirmed: _onCheckoutConfirmed,
+                      enabled: !attendance.isLoading,
+                    ),
+                  ),
+                  if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
+                ] : [
                   LiveLocationCard(
-                    isLive: isActive,
+                    isLive: isActive || _sharingLeftOn,
                     trail: qTrail,
                     placeName: attendance.currentAddress,
                     hasPermission: permission.hasAnyLocation,
                     offline: qOffline,
+                    isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
                   ),
                   const SizedBox(height: 10),
                   _SyncCard(
@@ -221,6 +291,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return const [_CheckinUnavailableCard()];
     }
     if (isUnknown) return const [SkeletonBody()];
+    if (_sharingLeftOn &&
+        (attendance.sessionStatus == SessionStatus.noSession ||
+            attendance.sessionStatus == SessionStatus.closedToday)) {
+      return [
+        const _SharingLeftOnCard(),
+        const SizedBox(height: 10),
+        SlideToConfirm(
+          key: const ValueKey('slide-stop-sharing'),
+          label: 'Slide to check out',
+          busyLabel: 'Checking out…',
+          icon: Icons.logout_rounded,
+          onConfirmed: _onCheckoutConfirmed,
+          enabled: !attendance.isLoading,
+        ),
+        if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
+      ];
+    }
     if (attendance.sessionStatus == SessionStatus.unavailable) {
       return [_RetryCard(onRetry: _refreshAttendance)];
     }
@@ -264,11 +351,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 // ── Header ────────────────────────────────────────────────────────────────
 
 class _HomeHeader extends StatelessWidget {
-  const _HomeHeader({required this.name, required this.isActive, required this.isUnknown});
+  const _HomeHeader({
+    required this.name,
+    required this.isActive,
+    required this.isUnknown,
+    required this.isDoneToday,
+  });
 
   final String? name;
   final bool isActive;
   final bool isUnknown;
+  final bool isDoneToday;
 
   String get _greeting {
     final hour = DateTime.now().hour;
@@ -309,6 +402,11 @@ class _HomeHeader extends StatelessWidget {
       chipFg = AppColors.accentGreen;
       chipIcon = Icons.radio_button_checked_rounded;
       chipText = 'On duty';
+    } else if (isDoneToday) {
+      chipBg = AppColors.statusDoneBg;
+      chipFg = AppColors.statusDoneText;
+      chipIcon = Icons.check_circle_outline_rounded;
+      chipText = 'Done today';
     } else {
       chipBg = const Color(0xFFE9ECEA);
       chipFg = const Color(0xFF55605B);
@@ -466,13 +564,17 @@ class _OffDutyCard extends StatelessWidget {
           Text('Start your field day',
               style: GoogleFonts.sora(fontSize: 20, fontWeight: FontWeight.w600, color: AppColors.textHeading)),
           const SizedBox(height: 6),
-          Text('Tap the button below to begin tracking',
+          Text('Slide right below to begin tracking',
               style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.textMuted)),
           const SizedBox(height: 28),
-          CheckinButton(
-            isCheckedIn: false,
-            isLoading: isLoading,
-            onPressed: () => onCheckIn(),
+          SlideToConfirm(
+            key: const ValueKey('slide-checkin'),
+            label: 'Slide to check in',
+            busyLabel: 'Checking in…',
+            icon: Icons.login_rounded,
+            color: AppColors.accentGreen,
+            onConfirmed: onCheckIn,
+            enabled: !isLoading,
           ),
         ],
       ),
@@ -704,6 +806,26 @@ class _SessionCompleteCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SharingLeftOnCard extends StatelessWidget {
+  const _SharingLeftOnCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF1D6),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFF2D9A0)),
+      ),
+      child: Text(
+        'Your location is still being shared. Slide to check out to stop it.',
+        style: GoogleFonts.dmSans(fontSize: 13, height: 1.45, color: const Color(0xFF6E4300)),
       ),
     );
   }

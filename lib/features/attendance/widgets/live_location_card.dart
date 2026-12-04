@@ -29,6 +29,7 @@ class LiveLocationCard extends StatefulWidget {
     this.placeName,
     this.hasPermission = true,
     this.offline = false,
+    this.isDoneToday = false,
   });
 
   final bool isLive;
@@ -36,6 +37,9 @@ class LiveLocationCard extends StatefulWidget {
   final String? placeName;
   final bool hasPermission;
   final bool offline;
+  /// True when today's session is closed (checked in and out). Used to show
+  /// "Session complete" instead of "Not checked in" when the trail is empty.
+  final bool isDoneToday;
 
   @override
   State<LiveLocationCard> createState() => _LiveLocationCardState();
@@ -262,6 +266,7 @@ class _LiveLocationCardState extends State<LiveLocationCard> {
 
   String get _title {
     if (!widget.isLive) {
+      if (widget.isDoneToday) return 'Session complete';
       return widget.trail.isEmpty ? 'Not checked in' : 'Checked out for today';
     }
     if (!widget.hasPermission) return 'Location permission is off';
@@ -398,7 +403,9 @@ class _LiveLocationCardState extends State<LiveLocationCard> {
                   current == null
                       ? (widget.isLive
                           ? 'Getting your GPS position…'
-                          : 'Live location starts when you check in.')
+                          : widget.isDoneToday
+                              ? "Today's session is done."
+                              : 'Live location starts when you check in.')
                       : '${current.at.latitude.toStringAsFixed(5)}, '
                           '${current.at.longitude.toStringAsFixed(5)}'
                           '${current.accuracyM == null ? '' : ' · ±${current.accuracyM!.round()} m'}'

@@ -1,6 +1,8 @@
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/permissions/location_permission_service.dart';
+import '../../../core/permissions/location_permission_state.dart';
 import 'location_task_handler.dart';
 
 /// Top-level entrypoint for the foreground-task isolate.
@@ -40,8 +42,16 @@ class LocationTrackingService {
   }
 
   /// Start tracking. Must be called after a successful check-in.
-  /// [canTrackBackground] determines whether background permission is granted.
-  static Future<void> start({required bool canTrackBackground}) async {
+  /// [employeeId] scopes the on-device queue to this staff member.
+  ///
+  /// Does nothing without "Allow all the time": Android 14+ throws when a
+  /// location service starts without it. The permission is read live because
+  /// the UI's copy can lag behind a return from Settings.
+  static Future<void> start({required String employeeId}) async {
+    if (await LocationPermissionService().currentLevel() !=
+        LocationPermissionLevel.full) {
+      return;
+    }
     _configure();
 
     // Pass token + endpoints to the task-handler isolate via FlutterForegroundTask
@@ -52,9 +62,9 @@ class LocationTrackingService {
     await FlutterForegroundTask.saveData(
         key: _TaskKeys.baseUrl, value: AppConstants.apiBaseUrl);
     await FlutterForegroundTask.saveData(
-        key: _TaskKeys.attendancePath, value: AppConstants.attendanceTodayPath);
-    await FlutterForegroundTask.saveData(
         key: _TaskKeys.locationPath, value: AppConstants.locationPingPath);
+    await FlutterForegroundTask.saveData(
+        key: _TaskKeys.employeeId, value: employeeId);
 
     if (await FlutterForegroundTask.isRunningService) {
       // Restart with fresh config (e.g. new token after re-login).
@@ -70,7 +80,35 @@ class LocationTrackingService {
     );
   }
 
-  /// Stop tracking. Called on check-out.
+  /// True while the service is sharing [employeeId]'s location.
+  static Future<bool> isRunningFor(String employeeId) async {
+    if (!await FlutterForegroundTask.isRunningService) return false;
+    final owner =
+        await FlutterForegroundTask.getData<String>(key: _TaskKeys.employeeId);
+    return owner == employeeId;
+  }
+
+  /// Hands the running service the current token (it changes on sign-in).
+  static Future<void> refreshToken(String employeeId) async {
+    if (!await isRunningFor(employeeId)) return;
+    final token = await apiClient.getToken();
+    if (token == null) return;
+    await FlutterForegroundTask.saveData(key: _TaskKeys.token, value: token);
+  }
+
+  /// Asks Android to show the tracking notification and to leave the service
+  /// alone when the app is closed. Refusing either one does not block check-in.
+  static Future<void> requestKeepAlivePermissions() async {
+    if (await FlutterForegroundTask.checkNotificationPermission() !=
+        NotificationPermission.granted) {
+      await FlutterForegroundTask.requestNotificationPermission();
+    }
+    if (!await FlutterForegroundTask.isIgnoringBatteryOptimizations) {
+      await FlutterForegroundTask.requestIgnoreBatteryOptimization();
+    }
+  }
+
+  /// Stop tracking. Called only from the check-out slider.
   static Future<void> stop() async {
     if (await FlutterForegroundTask.isRunningService) {
       await FlutterForegroundTask.stopService();
@@ -84,6 +122,6 @@ class LocationTrackingService {
 class _TaskKeys {
   static const token = 'tracking_token';
   static const baseUrl = 'tracking_base_url';
-  static const attendancePath = 'tracking_attendance_path';
   static const locationPath = 'tracking_location_path';
+  static const employeeId = 'tracking_employee_id';
 }

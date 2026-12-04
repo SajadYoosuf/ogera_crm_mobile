@@ -14,6 +14,17 @@ enum CheckinOutcome {
   /// Request failed. The error message is in state.error.
   failed,
 }
+/// Result of a check-out attempt.
+enum CheckoutOutcome {
+  /// The session was closed now.
+  closed,
+
+  /// The server has no open session for today (new day, or already closed).
+  noOpenSession,
+
+  /// Request failed. The user is still on duty.
+  failed,
+}
 enum MovementState { moving, idle, connectionLost }
 enum NetworkState { online, offline }
 

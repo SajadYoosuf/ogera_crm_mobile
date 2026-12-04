@@ -93,3 +93,24 @@ Future<CheckinLocationResult?> _block(
   }
   return null;
 }
+
+/// Called at startup (and on foreground resume) to proactively inform the user
+/// that background location permission is required. Shows the same blocking
+/// dialog as the check-in gate so the user can navigate to Settings immediately.
+Future<void> runStartupPermissionCheck(BuildContext context) async {
+  if (!context.mounted) return;
+  final perm = context.read<LocationPermissionProvider>();
+  final level = perm.state.level;
+  // Skip while the initial permission probe is still running, or if already granted.
+  if (level == LocationPermissionLevel.unknown) return;
+  if (level == LocationPermissionLevel.full) return;
+  if (perm.state.awaitingSettingsReturn) return;
+
+  final openSettings = await showAllTheTimeRequiredPopup(
+    context,
+    notGrantedAtAll: !level.hasAnyLocation,
+  );
+  if (openSettings == true && context.mounted) {
+    await perm.requestBackground();
+  }
+}

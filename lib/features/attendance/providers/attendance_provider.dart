@@ -75,7 +75,7 @@ class AttendanceProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> checkOut() async {
+  Future<CheckoutOutcome> checkOut() async {
     _emit(_state.copyWith(isLoading: true, error: null));
     try {
       await apiClient.post(AppConstants.checkoutPath);
@@ -86,16 +86,19 @@ class AttendanceProvider extends ChangeNotifier {
         currentAddress: null,
         lastPingSentAt: null,
       ));
-      return true;
+      return CheckoutOutcome.closed;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
-      String msg = 'Check-out failed. Please try again.';
       if (status == 404 || status == 409) {
         await fetchToday();
-        msg = 'Session already ended.';
+        if (_state.sessionStatus != SessionStatus.active) {
+          _emit(_state.copyWith(isLoading: false, error: null));
+          return CheckoutOutcome.noOpenSession;
+        }
       }
-      _emit(_state.copyWith(isLoading: false, error: msg));
-      return false;
+      _emit(_state.copyWith(
+          isLoading: false, error: 'Check-out failed. Please try again.'));
+      return CheckoutOutcome.failed;
     }
   }
 
@@ -116,42 +119,5 @@ class AttendanceProvider extends ChangeNotifier {
       lastPingSentAt: DateTime.now(),
       isThrottled: throttled,
     ));
-  }
-
-  /// M4: If there is an open session from a previous day (IST), close it
-  /// silently. Returns a toast message to show, or null if nothing was done.
-  Future<String?> closeStaleSessionIfNeeded() async {
-    if (_state.sessionStatus != SessionStatus.active) return null;
-    final checkedIn = _state.checkedInAt;
-    if (checkedIn == null) return null;
-
-    final todayIst = _todayInIst();
-    final sessionDayIst = _toIstDate(checkedIn);
-
-    if (!sessionDayIst.isBefore(todayIst)) return null;
-
-    // Session is from a previous day — close it silently
-    try {
-      await apiClient.post(AppConstants.checkoutPath);
-      _emit(_state.copyWith(
-        sessionStatus: SessionStatus.noSession,
-        checkedInAt: null,
-        currentAddress: null,
-        lastPingSentAt: null,
-      ));
-      return "Yesterday's session was closed automatically.";
-    } on DioException {
-      return "Yesterday's session couldn't be closed. Please check out manually.";
-    }
-  }
-
-  static DateTime _todayInIst() {
-    final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
-    return DateTime(now.year, now.month, now.day);
-  }
-
-  static DateTime _toIstDate(DateTime dt) {
-    final ist = dt.toUtc().add(const Duration(hours: 5, minutes: 30));
-    return DateTime(ist.year, ist.month, ist.day);
   }
 }

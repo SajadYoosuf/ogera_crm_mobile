@@ -108,12 +108,12 @@ class AuthProvider extends ChangeNotifier {
     return company is Map ? company['name']?.toString() : null;
   }
 
-  Future<void> logout() async {
+  Future<void> logout({String? reason}) async {
     // Clear the callback first to prevent re-entrant logout if the token
     // clear itself triggers a network call that returns 401.
     ApiClient.onUnauthorized = null;
     await apiClient.clearToken();
-    _emit(const AuthState(status: AuthStatus.unauthenticated));
+    _emit(AuthState(status: AuthStatus.unauthenticated, error: reason));
   }
 
   String _mapDioError(DioException e) {

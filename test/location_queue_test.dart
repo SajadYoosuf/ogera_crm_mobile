@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ogera_crm_mobile/features/attendance/data/geo_math.dart';
 import 'package:ogera_crm_mobile/features/attendance/data/location_point.dart';
 import 'package:ogera_crm_mobile/features/attendance/data/location_queue_db.dart';
 import 'package:ogera_crm_mobile/features/attendance/data/location_queue_repository.dart';
 import 'package:ogera_crm_mobile/features/attendance/data/location_uploader.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 LocationPoint _point(int i, {DateTime? at}) => LocationPoint.pending(
@@ -207,6 +209,48 @@ void main() {
 
       expect(result.unauthorized, isTrue);
       expect((await repo.counts()).pending, 1);
+    });
+  });
+
+  group('per-employee isolation', () {
+    test('two employees with separate DB files do not share points', () async {
+      // Use real temp files so each employee gets a distinct SQLite file,
+      // matching what happens on device (ogera_location_queue_<id>.db).
+      final dir = Directory.systemTemp.createTempSync('ogera_queue_test_');
+      final pathA = p.join(dir.path, LocationQueueDb.fileNameFor('staff_1'));
+      final pathB = p.join(dir.path, LocationQueueDb.fileNameFor('staff_2'));
+
+      final dbA = await LocationQueueDb.open(
+        path: pathA,
+        factory: databaseFactoryFfi,
+      );
+      final dbB = await LocationQueueDb.open(
+        path: pathB,
+        factory: databaseFactoryFfi,
+      );
+      final repoA = LocationQueueRepository(dbA);
+      final repoB = LocationQueueRepository(dbB);
+
+      await repoA.add(_point(0));
+      await repoA.add(_point(1));
+
+      // Staff B sees an empty queue — not Staff A's pending points.
+      expect((await repoB.counts()).pending, 0);
+      expect((await repoA.counts()).pending, 2);
+
+      await repoA.close();
+      await repoB.close();
+      dir.deleteSync(recursive: true);
+    });
+
+    test('fileNameFor produces distinct names per employee', () {
+      expect(LocationQueueDb.fileNameFor('42'), 'ogera_location_queue_42.db');
+      expect(LocationQueueDb.fileNameFor('99'), 'ogera_location_queue_99.db');
+      expect(
+        LocationQueueDb.fileNameFor('42') ==
+            LocationQueueDb.fileNameFor('99'),
+        isFalse,
+      );
     });
   });
 

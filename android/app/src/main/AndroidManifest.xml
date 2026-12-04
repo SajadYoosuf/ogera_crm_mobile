@@ -16,6 +16,11 @@
     <!-- Survive reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Tracking notification (Android 13+) and keeping the service alive after
+         the app is closed -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Wake lock for foreground service -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

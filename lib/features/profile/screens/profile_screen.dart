@@ -76,7 +76,7 @@ Future<void> _confirmLogout(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       title: const Text('Log out?'),
       content: Text(onDuty
-          ? 'You are still on duty. Logging out does not check you out.'
+          ? 'You are still on duty. Logging out does not check you out or stop location sharing.'
           : 'You will need to sign in again to use the app.'),
       actions: [
         TextButton(

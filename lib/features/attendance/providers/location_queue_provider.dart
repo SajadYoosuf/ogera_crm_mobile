@@ -41,11 +41,13 @@ class LocationQueueProvider extends ChangeNotifier {
   bool get offline => _offline;
   bool get syncing => _syncing;
 
-  Future<void> start() async {
+  Future<void> start(String employeeId) async {
     if (_started) return;
     _started = true;
 
-    final repo = LocationQueueRepository(await LocationQueueDb.open());
+    final repo = LocationQueueRepository(
+      await LocationQueueDb.open(employeeId: employeeId),
+    );
     _repo = repo;
     _uploader = LocationUploader(
       repo: repo,
@@ -149,6 +151,26 @@ class LocationQueueProvider extends ChangeNotifier {
       total += haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude);
     }
     return total;
+  }
+
+  /// Close the current user's DB and reset state so the next login opens its
+  /// own per-employee file cleanly. Call this when the user logs out.
+  Future<void> reset() async {
+    _timer?.cancel();
+    _timer = null;
+    await _repo?.close();
+    _repo = null;
+    _uploader = null;
+    _started = false;
+    _syncing = false;
+    _counts = const QueueCounts();
+    _trail = const [];
+    _recent = const [];
+    _distanceTodayM = 0;
+    _uploadedToday = 0;
+    _offline = false;
+    _lastAttemptAt = null;
+    _safeNotify();
   }
 
   void _safeNotify() {
