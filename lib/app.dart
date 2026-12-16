@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'core/theme.dart';
 import 'features/auth/models/auth_state.dart';
 import 'features/auth/providers/auth_provider.dart';
@@ -74,12 +73,9 @@ class _SplashScreen extends StatelessWidget {
             const SizedBox(height: 20),
             Text(
               'Ogera CRM',
-              style: GoogleFonts.sora(
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-                letterSpacing: -0.4,
-              ),
+              style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                    color: Colors.white,
+                  ),
             ),
             const SizedBox(height: 32),
             const SizedBox(
