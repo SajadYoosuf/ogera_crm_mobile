@@ -13,15 +13,26 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
 
-  static const _pages = [
-    HomeScreen(),
-    ProfileScreen(),
-  ];
+  // Builds one tab slot: state is kept alive (Offstage), but tickers
+  // (AnimationControllers, etc.) are paused when the tab is not active
+  // (TickerMode). IndexedStack does the Offstage part but not TickerMode.
+  Widget _tab(int index, Widget child) {
+    final active = _index == index;
+    return TickerMode(
+      enabled: active,
+      child: Offstage(offstage: !active, child: child),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _index, children: _pages),
+      body: Stack(
+        children: [
+          _tab(0, const HomeScreen()),
+          _tab(1, const ProfileScreen()),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),

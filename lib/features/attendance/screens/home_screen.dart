@@ -194,12 +194,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final auth = context.watch<AuthProvider>().state;
     final attendance = context.watch<AttendanceProvider>().state;
     final permission = context.watch<LocationPermissionProvider>().state;
-    final qOffline  = context.select<LocationQueueProvider, bool>((q) => q.offline);
-    final qSyncing  = context.select<LocationQueueProvider, bool>((q) => q.syncing);
-    final qWaiting  = context.select<LocationQueueProvider, int>((q) => q.counts.waiting);
-    final qUploaded = context.select<LocationQueueProvider, int>((q) => q.uploadedToday);
-    final qDistance = context.select<LocationQueueProvider, double>((q) => q.distanceTodayM);
-    final qTrail    = context.select<LocationQueueProvider, List<LocationPoint>>((q) => q.trail);
+    final q = context.select<LocationQueueProvider, ({
+      bool offline,
+      bool syncing,
+      int waiting,
+      int uploaded,
+      double distance,
+      List<LocationPoint> trail,
+    })>((p) => (
+      offline: p.offline,
+      syncing: p.syncing,
+      waiting: p.counts.waiting,
+      uploaded: p.uploadedToday,
+      distance: p.distanceTodayM,
+      trail: p.trail,
+    ));
 
     final isActive = attendance.sessionStatus == SessionStatus.active;
     final stopped = isSharingStopped(
@@ -245,10 +254,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ] : [
                   LiveLocationCard(
                     isLive: isActive || _sharingLeftOn,
-                    trail: qTrail,
+                    trail: q.trail,
                     placeName: attendance.currentAddress,
                     hasPermission: permission.hasAnyLocation,
-                    offline: qOffline,
+                    offline: q.offline,
                     isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
                     footer: isOffDuty
                         ? _CheckinFooter(
@@ -260,20 +269,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 10),
                   if (isActive) ...[
                     _SyncCard(
-                      waiting: qWaiting,
-                      uploadedToday: qUploaded,
-                      offline: qOffline,
-                      syncing: qSyncing,
+                      waiting: q.waiting,
+                      uploadedToday: q.uploaded,
+                      offline: q.offline,
+                      syncing: q.syncing,
                       onSync: context.read<LocationQueueProvider>().syncNow,
                     ),
                     const SizedBox(height: 10),
                   ],
                   ..._buildBody(
                     attendance: attendance,
-                    qOffline: qOffline,
-                    qDistance: qDistance,
-                    qUploaded: qUploaded,
-                    qWaiting: qWaiting,
+                    qOffline: q.offline,
+                    qDistance: q.distance,
+                    qUploaded: q.uploaded,
+                    qWaiting: q.waiting,
                     isActive: isActive,
                     isUnknown: isUnknown,
                   ),
@@ -583,7 +592,7 @@ class _CheckinFooter extends StatelessWidget {
 
 // ── On duty card (M6) ─────────────────────────────────────────────────────
 
-class _OnDutyCard extends StatefulWidget {
+class _OnDutyCard extends StatelessWidget {
   const _OnDutyCard({
     required this.checkedInAt,
     required this.distanceM,
@@ -601,57 +610,8 @@ class _OnDutyCard extends StatefulWidget {
   final DateTime? lastSync;
 
   @override
-  State<_OnDutyCard> createState() => _OnDutyCardState();
-}
-
-class _OnDutyCardState extends State<_OnDutyCard> with WidgetsBindingObserver {
-  Timer? _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _startTick();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _startTick();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _tick?.cancel();
-      _tick = null;
-    }
-  }
-
-  void _startTick() {
-    _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final start = widget.checkedInAt ?? DateTime.now();
-    final elapsed = DateTime.now().difference(start);
-
-    String lastSyncLabel = '—';
-    if (widget.lastSync != null) {
-      final ago = DateTime.now().difference(widget.lastSync!);
-      if (ago.inSeconds < 60) {
-        lastSyncLabel = '${ago.inSeconds}s ago';
-      } else {
-        lastSyncLabel = '${ago.inMinutes}m ago';
-      }
-    }
+    final start = checkedInAt ?? DateTime.now();
 
     return Container(
       width: double.infinity,
@@ -680,25 +640,15 @@ class _OnDutyCardState extends State<_OnDutyCard> with WidgetsBindingObserver {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            formatElapsed(elapsed),
-            style: GoogleFonts.dmSans(
-              fontSize: 38,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textBody,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              height: 1,
-              letterSpacing: -1,
-            ),
-          ),
-          if (widget.address != null) ...[
+          _ElapsedClock(start: start),
+          if (address != null) ...[
             const SizedBox(height: 6),
             Row(
               children: [
                 const Icon(Icons.location_on_outlined, size: 13, color: AppColors.textMuted),
                 const SizedBox(width: 3),
                 Expanded(
-                  child: Text(widget.address!,
+                  child: Text(address!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.dmSans(fontSize: 12, color: AppColors.textMuted)),
@@ -711,13 +661,128 @@ class _OnDutyCardState extends State<_OnDutyCard> with WidgetsBindingObserver {
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(child: _Stat(value: formatDistance(widget.distanceM), label: 'Distance')),
-              Expanded(child: _Stat(value: lastSyncLabel, label: 'Last sync')),
-              Expanded(child: _Stat(value: '${widget.queued}', label: 'Queued')),
+              Expanded(child: _Stat(value: formatDistance(distanceM), label: 'Distance')),
+              Expanded(child: _AgoStat(since: lastSync, label: 'Last sync')),
+              Expanded(child: _Stat(value: '$queued', label: 'Queued')),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+// Rebuilds only the elapsed-time text once per second.
+class _ElapsedClock extends StatefulWidget {
+  const _ElapsedClock({required this.start});
+  final DateTime start;
+
+  @override
+  State<_ElapsedClock> createState() => _ElapsedClockState();
+}
+
+class _ElapsedClockState extends State<_ElapsedClock> with WidgetsBindingObserver {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startTick();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startTick();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _tick?.cancel();
+      _tick = null;
+    }
+  }
+
+  void _startTick() {
+    _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      formatElapsed(DateTime.now().difference(widget.start)),
+      style: GoogleFonts.dmSans(
+        fontSize: 38,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textBody,
+        fontFeatures: const [FontFeature.tabularFigures()],
+        height: 1,
+        letterSpacing: -1,
+      ),
+    );
+  }
+}
+
+// Rebuilds only the "X ago" text once per second, in a _Stat-shaped column.
+class _AgoStat extends StatefulWidget {
+  const _AgoStat({required this.since, required this.label});
+  final DateTime? since;
+  final String label;
+
+  @override
+  State<_AgoStat> createState() => _AgoStatState();
+}
+
+class _AgoStatState extends State<_AgoStat> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  String get _value {
+    final since = widget.since;
+    if (since == null) return '—';
+    final ago = DateTime.now().difference(since);
+    return ago.inSeconds < 60 ? '${ago.inSeconds}s ago' : '${ago.inMinutes}m ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.dmSans(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textBody,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(widget.label, style: GoogleFonts.dmSans(fontSize: 11, color: AppColors.textMuted)),
+      ],
     );
   }
 }

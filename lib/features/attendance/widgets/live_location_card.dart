@@ -130,13 +130,15 @@ class _LiveLocationCardState extends State<LiveLocationCard> {
   Future<void> _refreshFix() async {
     final p = await _readFix();
     if (p == null || !mounted) return;
-    setState(() => _fix = p);
+    // Resolve the address before touching state so both updates land in the
+    // same synchronous block — Flutter batches them into one frame build
+    // instead of two (one for the GPS fix, one after geocoding).
     final address = await _addressService.reverseGeocode(p.latitude, p.longitude);
-    if (mounted) {
-      context.read<AttendanceProvider>().updateAddress(
-            address ?? AddressService.formatCoords(p.latitude, p.longitude),
-          );
-    }
+    if (!mounted) return;
+    setState(() => _fix = p);
+    context.read<AttendanceProvider>().updateAddress(
+      address ?? AddressService.formatCoords(p.latitude, p.longitude),
+    );
   }
 
   /// The newest known position: the GPS fix, or the last saved point if that
@@ -303,38 +305,49 @@ class _LiveLocationCardState extends State<LiveLocationCard> {
                 : Stack(
                     children: [
                       Positioned.fill(
-                        child: FlutterMap(
-                          mapController: _map,
-                          options: MapOptions(
-                            initialCenter: current?.at ?? _defaultCenter,
-                            initialZoom: _followZoom,
-                            backgroundColor: const Color(0xFFE4EBE6),
-                            interactionOptions: const InteractionOptions(
-                              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                            ),
-                            onMapReady: () {
-                              _mapReady = true;
-                              _recenter();
-                            },
-                          ),
-                          children: [
-                            TileLayer(
-                              urlTemplate:
-                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                              userAgentPackageName: 'com.ogera.ogera_crm_mobile',
-                            ),
-                            if (trailPoints.length > 1)
-                              PolylineLayer(
-                                polylines: [
-                                  Polyline(
-                                    points: trailPoints,
-                                    color: _routeColor.withValues(alpha: 0.8),
-                                    strokeWidth: 5,
-                                  ),
-                                ],
+                        // RepaintBoundary promotes the map to its own
+                        // compositing layer. Async tile-load repaints stay
+                        // inside that layer; the rest of the screen reuses
+                        // its cached raster instead of re-rastering.
+                        child: RepaintBoundary(
+                          child: FlutterMap(
+                            mapController: _map,
+                            options: MapOptions(
+                              initialCenter: current?.at ?? _defaultCenter,
+                              initialZoom: _followZoom,
+                              backgroundColor: const Color(0xFFE4EBE6),
+                              interactionOptions: const InteractionOptions(
+                                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                               ),
-                            MarkerLayer(markers: _buildMarkers()),
-                          ],
+                              onMapReady: () {
+                                _mapReady = true;
+                                _recenter();
+                              },
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate:
+                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName: 'com.ogera.ogera_crm_mobile',
+                                // keepBuffer 0: don't pre-load tiles outside
+                                // the visible viewport — reduces the burst of
+                                // concurrent tile fetches that all complete and
+                                // repaint at once.
+                                keepBuffer: 0,
+                              ),
+                              if (trailPoints.length > 1)
+                                PolylineLayer(
+                                  polylines: [
+                                    Polyline(
+                                      points: trailPoints,
+                                      color: _routeColor.withValues(alpha: 0.8),
+                                      strokeWidth: 5,
+                                    ),
+                                  ],
+                                ),
+                              MarkerLayer(markers: _buildMarkers()),
+                            ],
+                          ),
                         ),
                       ),
                       Positioned(
