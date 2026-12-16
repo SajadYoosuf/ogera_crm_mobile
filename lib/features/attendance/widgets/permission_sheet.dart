@@ -76,7 +76,7 @@ Future<bool?> showAllTheTimeRequiredPopup(
         children: [
           Container(
             width: double.infinity,
-            color: AppColors.accentGreen,
+            color: const Color(0xFFD32F2F),
             padding: const EdgeInsets.symmetric(vertical: 22),
             child: const Column(
               children: [

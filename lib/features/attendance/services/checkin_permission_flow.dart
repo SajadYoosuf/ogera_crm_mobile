@@ -128,7 +128,7 @@ Future<CheckinLocationResult?> _block(
     companyName: companyName,
   );
   if (openSettings == true) {
-    await perm.requestBackground();
+    await perm.openSettings();
   }
   return null;
 }
