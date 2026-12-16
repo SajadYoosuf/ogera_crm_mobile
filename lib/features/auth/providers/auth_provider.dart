@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
@@ -13,7 +14,14 @@ class AuthProvider extends ChangeNotifier {
 
   void _emit(AuthState next) {
     _state = next;
-    notifyListeners();
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.idle &&
+        SchedulerBinding.instance.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (hasListeners) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
   }
 
   Future<void> init() async {

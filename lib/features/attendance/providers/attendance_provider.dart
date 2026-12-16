@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
@@ -12,7 +13,18 @@ class AttendanceProvider extends ChangeNotifier {
 
   void _emit(AttendanceState next) {
     _state = next;
-    notifyListeners();
+    // Guard against "notifyListeners during build": if the scheduler is in the
+    // middle of a frame (build/layout/paint), defer to the post-frame callback.
+    // This prevents the race where AuthProvider and AttendanceProvider both
+    // complete HTTP calls simultaneously and collide on markNeedsBuild().
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.idle &&
+        SchedulerBinding.instance.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (hasListeners) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
   }
 
   Future<void> fetchToday() async {
