@@ -46,10 +46,17 @@ Future<CheckinLocationResult?> runCheckinPermissionFlow(
   }
 
   // ── Step 2: all the time ────────────────────────────────────────────────
+  // After granting foreground, immediately request background so the OS can
+  // show "Allow all the time" (dialog on Android ≤10; Settings on Android 11+).
+  // Only fall through to the blocking popup if the user still hasn't granted it.
   if (level != LocationPermissionLevel.full) {
     if (!context.mounted) return null;
-    return _block(context, perm,
-        notGrantedAtAll: false, companyName: companyName);
+    level = await perm.requestBackground();
+    if (!context.mounted) return null;
+    if (level != LocationPermissionLevel.full) {
+      return _block(context, perm,
+          notGrantedAtAll: false, companyName: companyName);
+    }
   }
 
   // ── Step 3: live position ───────────────────────────────────────────────
