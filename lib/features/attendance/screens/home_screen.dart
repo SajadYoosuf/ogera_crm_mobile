@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:ogera_crm_mobile/features/attendance/models/attendance_state.dart';
 import 'package:provider/provider.dart';
 import '../../../core/permissions/location_permission_provider.dart';
 import '../../../core/permissions/location_permission_state.dart';
@@ -9,7 +10,6 @@ import '../../../core/theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/format.dart';
 import '../data/location_point.dart';
-import '../models/attendance_state.dart';
 import '../providers/attendance_provider.dart';
 import '../providers/location_queue_provider.dart';
 import '../services/checkin_permission_flow.dart';
@@ -191,9 +191,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>().state;
-    final attendance = context.watch<AttendanceProvider>().state;
-    final permission = context.watch<LocationPermissionProvider>().state;
+    final authName = context.select<AuthProvider, String?>((p) => p.state.name);
+    final att = context.select<AttendanceProvider, ({
+      SessionStatus sessionStatus,
+      bool checkinForbidden,
+      bool isLoading,
+      String? error,
+      String? currentAddress,
+      DateTime? checkedInAt,
+      DateTime? lastPingSentAt,
+    })>((p) => (
+      sessionStatus: p.state.sessionStatus,
+      checkinForbidden: p.state.checkinForbidden,
+      isLoading: p.state.isLoading,
+      error: p.state.error,
+      currentAddress: p.state.currentAddress,
+      checkedInAt: p.state.checkedInAt,
+      lastPingSentAt: p.state.lastPingSentAt,
+    ));
+    final perm = context.select<LocationPermissionProvider, ({
+      LocationPermissionLevel level,
+      bool hasAnyLocation,
+    })>((p) => (
+      level: p.state.level,
+      hasAnyLocation: p.state.hasAnyLocation,
+    ));
     final q = context.select<LocationQueueProvider, ({
       bool offline,
       bool syncing,
@@ -210,17 +232,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       trail: p.trail,
     ));
 
-    final isActive = attendance.sessionStatus == SessionStatus.active;
+    final isActive = att.sessionStatus == SessionStatus.active;
     final stopped = isSharingStopped(
-      status: attendance.sessionStatus,
+      status: att.sessionStatus,
       sharingLeftOn: _sharingLeftOn,
-      level: permission.level,
+      level: perm.level,
     );
-    final isUnknown = attendance.sessionStatus == SessionStatus.unknown;
-    final isOffDuty = attendance.sessionStatus == SessionStatus.noSession &&
+    final isUnknown = att.sessionStatus == SessionStatus.unknown;
+    final isOffDuty = att.sessionStatus == SessionStatus.noSession &&
         !isActive &&
         !_sharingLeftOn &&
-        !attendance.checkinForbidden &&
+        !att.checkinForbidden &&
         !isUnknown;
 
     return Scaffold(
@@ -230,10 +252,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           children: [
             _HomeHeader(
-              name: auth.name,
+              name: authName,
               isActive: isActive || _sharingLeftOn,
               isUnknown: isUnknown,
-              isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
+              isDoneToday: att.sessionStatus == SessionStatus.closedToday,
             ),
             Expanded(
               child: ListView(
@@ -247,22 +269,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       busyLabel: 'Checking out…',
                       icon: Icons.logout_rounded,
                       onConfirmed: _onCheckoutConfirmed,
-                      enabled: !attendance.isLoading,
+                      enabled: !att.isLoading,
                     ),
                   ),
-                  if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
+                  if (att.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: att.error!)],
                 ] : [
                   LiveLocationCard(
                     isLive: isActive || _sharingLeftOn,
                     trail: q.trail,
-                    placeName: attendance.currentAddress,
-                    hasPermission: permission.hasAnyLocation,
+                    placeName: att.currentAddress,
+                    hasPermission: perm.hasAnyLocation,
                     offline: q.offline,
-                    isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
+                    isDoneToday: att.sessionStatus == SessionStatus.closedToday,
                     footer: isOffDuty
                         ? _CheckinFooter(
                             onCheckIn: _onCheckinTap,
-                            isLoading: attendance.isLoading || _checkingIn,
+                            isLoading: att.isLoading || _checkingIn,
                           )
                         : null,
                   ),
@@ -278,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     const SizedBox(height: 10),
                   ],
                   ..._buildBody(
-                    attendance: attendance,
+                    att: att,
                     qOffline: q.offline,
                     qDistance: q.distance,
                     qUploaded: q.uploaded,
@@ -296,7 +318,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   List<Widget> _buildBody({
-    required AttendanceState attendance,
+    required ({
+      SessionStatus sessionStatus,
+      bool checkinForbidden,
+      bool isLoading,
+      String? error,
+      String? currentAddress,
+      DateTime? checkedInAt,
+      DateTime? lastPingSentAt,
+    }) att,
     required bool qOffline,
     required double qDistance,
     required int qUploaded,
@@ -305,13 +335,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required bool isUnknown,
   }) {
     // 403: check-in not enabled for this account (M5)
-    if (attendance.checkinForbidden) {
+    if (att.checkinForbidden) {
       return const [_CheckinUnavailableCard()];
     }
     if (isUnknown) return const [SkeletonBody()];
     if (_sharingLeftOn &&
-        (attendance.sessionStatus == SessionStatus.noSession ||
-            attendance.sessionStatus == SessionStatus.closedToday)) {
+        (att.sessionStatus == SessionStatus.noSession ||
+            att.sessionStatus == SessionStatus.closedToday)) {
       return [
         const _SharingLeftOnCard(),
         const SizedBox(height: 10),
@@ -321,27 +351,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           busyLabel: 'Checking out…',
           icon: Icons.logout_rounded,
           onConfirmed: _onCheckoutConfirmed,
-          enabled: !attendance.isLoading,
+          enabled: !att.isLoading,
         ),
-        if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
+        if (att.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: att.error!)],
       ];
     }
-    if (attendance.sessionStatus == SessionStatus.unavailable) {
+    if (att.sessionStatus == SessionStatus.unavailable) {
       return [_RetryCard(onRetry: _refreshAttendance)];
     }
-    if (attendance.sessionStatus == SessionStatus.closedToday) {
+    if (att.sessionStatus == SessionStatus.closedToday) {
       return const [_SessionCompleteCard()];
     }
     if (isActive) {
       return [
         if (qOffline) ...[const _OfflineBanner(), const SizedBox(height: 10)],
         _OnDutyCard(
-          checkedInAt: attendance.checkedInAt,
+          checkedInAt: att.checkedInAt,
           distanceM: qDistance,
           uploaded: qUploaded,
           queued: qWaiting,
-          address: attendance.currentAddress,
-          lastSync: attendance.lastPingSentAt,
+          address: att.currentAddress,
+          lastSync: att.lastPingSentAt,
         ),
         const SizedBox(height: 10),
         SlideToConfirm(
@@ -350,14 +380,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           busyLabel: 'Checking out…',
           icon: Icons.logout_rounded,
           onConfirmed: _onCheckoutConfirmed,
-          enabled: !attendance.isLoading,
+          enabled: !att.isLoading,
         ),
-        if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
+        if (att.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: att.error!)],
       ];
     }
     // Off duty — noSession (M4): check-in content is embedded in LiveLocationCard footer
     return [
-      if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
+      if (att.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: att.error!)],
     ];
   }
 }
