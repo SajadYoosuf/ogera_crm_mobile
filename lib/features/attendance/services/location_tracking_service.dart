@@ -98,10 +98,20 @@ class LocationTrackingService {
 
   /// Asks Android to show the tracking notification and to leave the service
   /// alone when the app is closed. Refusing either one does not block check-in.
+  ///
+  /// Battery optimization is skipped when notification permission was just
+  /// requested in this call. The user has already seen a location dialog and
+  /// a notification dialog; a third immediate system popup is disorienting.
+  /// Battery optimization will fire on the next check-in once notification is
+  /// already in place.
   static Future<void> requestKeepAlivePermissions() async {
-    if (await FlutterForegroundTask.checkNotificationPermission() !=
-        NotificationPermission.granted) {
+    final hadNotification =
+        await FlutterForegroundTask.checkNotificationPermission() ==
+            NotificationPermission.granted;
+    if (!hadNotification) {
       await FlutterForegroundTask.requestNotificationPermission();
+      // Skip battery optimisation this time — don't chain a third dialog.
+      return;
     }
     if (!await FlutterForegroundTask.isIgnoringBatteryOptimizations) {
       await FlutterForegroundTask.requestIgnoreBatteryOptimization();

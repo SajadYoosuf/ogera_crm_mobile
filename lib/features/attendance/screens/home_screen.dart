@@ -99,6 +99,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (perm.state.level == LocationPermissionLevel.full) return;
     final status = context.read<AttendanceProvider>().state.sessionStatus;
     if (status == SessionStatus.active || _sharingLeftOn) return;
+    // If the check-in flow is still running (e.g. awaiting the Settings
+    // return for background location), the permission future hasn't resolved
+    // yet and awaitingSettingsReturn is still true. Don't interrupt it with
+    // a second "permission blocked" dialog — the flow will handle the result.
+    if (_checkingIn) return;
     runStartupPermissionCheck(context);
   }
 
