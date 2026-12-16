@@ -208,6 +208,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       level: permission.level,
     );
     final isUnknown = attendance.sessionStatus == SessionStatus.unknown;
+    final isOffDuty = attendance.sessionStatus == SessionStatus.noSession &&
+        !isActive &&
+        !_sharingLeftOn &&
+        !attendance.checkinForbidden &&
+        !isUnknown;
 
     return Scaffold(
       backgroundColor: AppColors.bodyBg,
@@ -245,6 +250,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     hasPermission: permission.hasAnyLocation,
                     offline: qOffline,
                     isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
+                    footer: isOffDuty
+                        ? _CheckinFooter(
+                            onCheckIn: _onCheckinTap,
+                            isLoading: attendance.isLoading || _checkingIn,
+                          )
+                        : null,
                   ),
                   const SizedBox(height: 10),
                   if (isActive) ...[
@@ -335,12 +346,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
       ];
     }
-    // Off duty — noSession (M4)
+    // Off duty — noSession (M4): check-in content is embedded in LiveLocationCard footer
     return [
-      _OffDutyCard(
-        onCheckIn: _onCheckinTap,
-        isLoading: attendance.isLoading || _checkingIn,
-      ),
       if (attendance.error != null) ...[const SizedBox(height: 10), _ErrorBanner(message: attendance.error!)],
     ];
   }
@@ -539,24 +546,18 @@ class _SyncCard extends StatelessWidget {
   }
 }
 
-// ── Off duty card (M4) ────────────────────────────────────────────────────
+// ── Check-in footer (embedded inside LiveLocationCard when off duty) ──────
 
-class _OffDutyCard extends StatelessWidget {
-  const _OffDutyCard({required this.onCheckIn, required this.isLoading});
+class _CheckinFooter extends StatelessWidget {
+  const _CheckinFooter({required this.onCheckIn, required this.isLoading});
 
   final Future<void> Function() onCheckIn;
   final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceWhite,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderDefault),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
       child: Column(
         children: [
           Text('Start your field day',
@@ -564,7 +565,7 @@ class _OffDutyCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text('Slide right below to begin tracking',
               style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.textMuted)),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           SlideToConfirm(
             key: const ValueKey('slide-checkin'),
             label: 'Slide to check in',

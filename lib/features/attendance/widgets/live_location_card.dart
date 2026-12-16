@@ -30,6 +30,7 @@ class LiveLocationCard extends StatefulWidget {
     this.hasPermission = true,
     this.offline = false,
     this.isDoneToday = false,
+    this.footer,
   });
 
   final bool isLive;
@@ -40,6 +41,9 @@ class LiveLocationCard extends StatefulWidget {
   /// True when today's session is closed (checked in and out). Used to show
   /// "Session complete" instead of "Not checked in" when the trail is empty.
   final bool isDoneToday;
+  /// Optional footer replacing the standard location text. Used to embed
+  /// the check-in slider directly in this card when the user is off duty.
+  final Widget? footer;
 
   @override
   State<LiveLocationCard> createState() => _LiveLocationCardState();
@@ -50,7 +54,7 @@ class _LiveLocationCardState extends State<LiveLocationCard> {
   static const _followZoom = 16.0;
   static const _directionSegments = 40; // arrows drawn on the last N segments
   static const _pollEvery = Duration(seconds: 15);
-  static const _cardHeight = 240.0;
+  static const _cardHeight = 200.0;
 
   final MapController _map = MapController();
   final AddressService _addressService = AddressService();
@@ -375,50 +379,53 @@ class _LiveLocationCardState extends State<LiveLocationCard> {
                     ],
                   ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.isLive ? 'You are at' : 'Location',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 11.5,
-                    color: AppColors.textMuted,
-                    letterSpacing: 0.2,
+          if (widget.footer != null)
+            widget.footer!
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.isLive ? 'You are at' : 'Location',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
+                      letterSpacing: 0.2,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _title,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textBody,
-                    height: 1.3,
+                  const SizedBox(height: 3),
+                  Text(
+                    _title,
+                    style: GoogleFonts.dmSans(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textBody,
+                      height: 1.3,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  current == null
-                      ? (widget.isLive
-                          ? 'Getting your GPS position…'
-                          : widget.isDoneToday
-                              ? "Today's session is done."
-                              : 'Live location starts when you check in.')
-                      : '${current.at.latitude.toStringAsFixed(5)}, '
-                          '${current.at.longitude.toStringAsFixed(5)}'
-                          '${current.accuracyM == null ? '' : ' · ±${current.accuracyM!.round()} m'}'
-                          ' · ${formatClock(current.time)}',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 12.5,
-                    color: AppColors.textMuted,
-                    height: 1.4,
+                  const SizedBox(height: 3),
+                  Text(
+                    current == null
+                        ? (widget.isLive
+                            ? 'Getting your GPS position…'
+                            : widget.isDoneToday
+                                ? "Today's session is done."
+                                : 'Live location starts when you check in.')
+                        : '${current.at.latitude.toStringAsFixed(5)}, '
+                            '${current.at.longitude.toStringAsFixed(5)}'
+                            '${current.accuracyM == null ? '' : ' · ±${current.accuracyM!.round()} m'}'
+                            ' · ${formatClock(current.time)}',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 12.5,
+                      color: AppColors.textMuted,
+                      height: 1.4,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -432,6 +439,7 @@ class _EmptyMap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      height: 100,
       color: AppColors.surfaceMuted,
       alignment: Alignment.center,
       child: Column(
