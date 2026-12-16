@@ -247,14 +247,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     isDoneToday: attendance.sessionStatus == SessionStatus.closedToday,
                   ),
                   const SizedBox(height: 10),
-                  _SyncCard(
-                    waiting: qWaiting,
-                    uploadedToday: qUploaded,
-                    offline: qOffline,
-                    syncing: qSyncing,
-                    onSync: context.read<LocationQueueProvider>().syncNow,
-                  ),
-                  const SizedBox(height: 10),
+                  if (isActive) ...[
+                    _SyncCard(
+                      waiting: qWaiting,
+                      uploadedToday: qUploaded,
+                      offline: qOffline,
+                      syncing: qSyncing,
+                      onSync: context.read<LocationQueueProvider>().syncNow,
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   ..._buildBody(
                     attendance: attendance,
                     qOffline: qOffline,
