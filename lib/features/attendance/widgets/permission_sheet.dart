@@ -18,26 +18,34 @@ Future<bool?> _showPermissionSheet(
 }
 
 /// Step 1: foreground location ("while using the app")
-Future<bool?> showForegroundPermissionSheet(BuildContext context) =>
-    _showPermissionSheet(
-      context,
-      config: const _SheetConfig(
-        icon: Icons.location_on_rounded,
-        title: 'Allow location access',
-        body:
-            'Ogera needs your location while you use the app to record your check-in and track your field session accurately.',
-        primaryLabel: 'Allow location',
-        secondaryLabel: 'Not now',
-        isBackground: false,
-      ),
-    );
+Future<bool?> showForegroundPermissionSheet(
+  BuildContext context, {
+  String? companyName,
+}) {
+  final name = companyName ?? 'Ogera';
+  return _showPermissionSheet(
+    context,
+    config: _SheetConfig(
+      icon: Icons.location_on_rounded,
+      title: 'Allow location access',
+      body:
+          '$name needs your location while you use the app to record your check-in and track your field session accurately.',
+      primaryLabel: 'Allow location',
+      secondaryLabel: 'Not now',
+      isBackground: false,
+      appName: name,
+    ),
+  );
+}
 
 /// Shown when check-in is blocked because location is not "Allow all the
 /// time". Green warning popup. Returns true when the user taps "Open Settings".
 Future<bool?> showAllTheTimeRequiredPopup(
   BuildContext context, {
   required bool notGrantedAtAll,
+  String? companyName,
 }) {
+  final appName = companyName ?? 'Ogera';
   return showDialog<bool>(
     context: context,
     barrierDismissible: true,
@@ -86,7 +94,7 @@ Future<bool?> showAllTheTimeRequiredPopup(
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Ogera records your live location during the field session, including when the screen is off. Without it, check-in is not allowed.',
+                  '$appName records your live location during the field session, including when the screen is off. Without it, check-in is not allowed.',
                   style: GoogleFonts.dmSans(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -99,8 +107,8 @@ Future<bool?> showAllTheTimeRequiredPopup(
                 const _SettingsStepRow(
                     step: '2', text: 'Choose "Location" → "Allow all the time"'),
                 const SizedBox(height: 8),
-                const _SettingsStepRow(
-                    step: '3', text: 'Come back to Ogera and tap Check in again'),
+                _SettingsStepRow(
+                    step: '3', text: 'Come back to $appName and tap Check in again'),
                 const SizedBox(height: 20),
                 AppButton(
                   label: 'Open Settings',
@@ -139,6 +147,7 @@ class _SheetConfig {
   final String primaryLabel;
   final String secondaryLabel;
   final bool isBackground;
+  final String appName;
 
   const _SheetConfig({
     required this.icon,
@@ -147,6 +156,7 @@ class _SheetConfig {
     required this.primaryLabel,
     required this.secondaryLabel,
     required this.isBackground,
+    this.appName = 'Ogera',
   });
 }
 
@@ -236,7 +246,7 @@ class _PermissionSheet extends StatelessWidget {
             const SizedBox(height: 8),
             _SettingsStepRow(
               step: '3',
-              text: 'Return to Ogera — it will update automatically',
+              text: 'Return to ${config.appName} — it will update automatically',
             ),
             const SizedBox(height: 24),
           ],

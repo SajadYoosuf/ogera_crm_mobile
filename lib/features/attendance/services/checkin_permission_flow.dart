@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 import '../../../core/permissions/location_permission_provider.dart';
 import '../../../core/permissions/location_permission_state.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../widgets/permission_sheet.dart';
 
 /// A check-in is allowed only with a live position and "Allow all the time".
@@ -27,24 +28,28 @@ class CheckinLocationResult {
 Future<CheckinLocationResult?> runCheckinPermissionFlow(
     BuildContext context) async {
   final perm = context.read<LocationPermissionProvider>();
+  final companyName = context.read<AuthProvider>().state.companyName;
   var level = perm.state.level;
 
   // ── Step 1: foreground ─────────────────────────────────────────────────
   if (!level.hasAnyLocation) {
-    final agreed = await showForegroundPermissionSheet(context);
+    final agreed = await showForegroundPermissionSheet(context,
+        companyName: companyName);
     if (agreed == true) {
       level = await perm.requestForeground();
     }
     if (!context.mounted) return null;
     if (!level.hasAnyLocation) {
-      return _block(context, perm, notGrantedAtAll: true);
+      return _block(context, perm,
+          notGrantedAtAll: true, companyName: companyName);
     }
   }
 
   // ── Step 2: all the time ────────────────────────────────────────────────
   if (level != LocationPermissionLevel.full) {
     if (!context.mounted) return null;
-    return _block(context, perm, notGrantedAtAll: false);
+    return _block(context, perm,
+        notGrantedAtAll: false, companyName: companyName);
   }
 
   // ── Step 3: live position ───────────────────────────────────────────────
@@ -82,11 +87,13 @@ Future<CheckinLocationResult?> _block(
   BuildContext context,
   LocationPermissionProvider perm, {
   required bool notGrantedAtAll,
+  String? companyName,
 }) async {
   if (!context.mounted) return null;
   final openSettings = await showAllTheTimeRequiredPopup(
     context,
     notGrantedAtAll: notGrantedAtAll,
+    companyName: companyName,
   );
   if (openSettings == true) {
     await perm.requestBackground();
@@ -100,6 +107,7 @@ Future<CheckinLocationResult?> _block(
 Future<void> runStartupPermissionCheck(BuildContext context) async {
   if (!context.mounted) return;
   final perm = context.read<LocationPermissionProvider>();
+  final companyName = context.read<AuthProvider>().state.companyName;
   final level = perm.state.level;
   // Skip while the initial permission probe is still running, or if already granted.
   if (level == LocationPermissionLevel.unknown) return;
@@ -109,6 +117,7 @@ Future<void> runStartupPermissionCheck(BuildContext context) async {
   final openSettings = await showAllTheTimeRequiredPopup(
     context,
     notGrantedAtAll: !level.hasAnyLocation,
+    companyName: companyName,
   );
   if (openSettings == true && context.mounted) {
     await perm.requestBackground();
