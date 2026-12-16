@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +8,12 @@ import '../../../core/permissions/location_permission_provider.dart';
 import '../../../core/permissions/location_permission_state.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../widgets/permission_sheet.dart';
+
+Future<bool> _isAndroid11Plus() async {
+  if (!Platform.isAndroid) return false;
+  final info = await DeviceInfoPlugin().androidInfo;
+  return info.version.sdkInt >= 30;
+}
 
 /// A check-in is allowed only with a live position and "Allow all the time".
 class CheckinLocationResult {
@@ -46,12 +55,28 @@ Future<CheckinLocationResult?> runCheckinPermissionFlow(
   }
 
   // ── Step 2: all the time ────────────────────────────────────────────────
-  // After granting foreground, immediately request background so the OS can
-  // show "Allow all the time" (dialog on Android ≤10; Settings on Android 11+).
-  // Only fall through to the blocking popup if the user still hasn't granted it.
   if (level != LocationPermissionLevel.full) {
     if (!context.mounted) return null;
-    level = await perm.requestBackground();
+
+    final android11 = await _isAndroid11Plus();
+    if (!context.mounted) return null;
+
+    if (android11) {
+      // Android 11+: OS cannot show a native "Allow all the time" dialog —
+      // it only redirects to Settings. Show our own red explanation sheet
+      // first so the user knows exactly what to do there.
+      final proceed = await showAndroid11BackgroundSheet(context,
+          companyName: companyName);
+      if (!context.mounted) return null;
+      if (proceed == true) {
+        level = await perm.requestBackground(); // opens Settings
+      }
+    } else {
+      // Android ≤10: the OS shows a native dialog that includes
+      // "Allow all the time" — trigger it directly without an extra sheet.
+      level = await perm.requestBackground();
+    }
+
     if (!context.mounted) return null;
     if (level != LocationPermissionLevel.full) {
       return _block(context, perm,

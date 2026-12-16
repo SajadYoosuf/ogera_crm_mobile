@@ -3,6 +3,23 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme.dart';
 import '../../../shared/widgets/app_button.dart';
 
+/// Shown on Android 11+ after foreground is granted, before redirecting to
+/// Settings. Explains in plain terms that the user must set "Allow all the
+/// time" and what to look for — with a red/warning colour so the step is not
+/// missed. Returns true when the user taps "Open Settings".
+Future<bool?> showAndroid11BackgroundSheet(
+  BuildContext context, {
+  String? companyName,
+}) {
+  final name = companyName ?? 'Ogera';
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => _Android11BackgroundSheet(appName: name),
+  );
+}
+
 /// Shared bottom-sheet scaffold used for both foreground and background
 /// location rationale dialogs.
 Future<bool?> _showPermissionSheet(
@@ -280,6 +297,226 @@ class _PermissionSheet extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ── Android 11+ background sheet ───────────────────────────────────────────
+
+class _Android11BackgroundSheet extends StatelessWidget {
+  final String appName;
+  const _Android11BackgroundSheet({required this.appName});
+
+  static const _red = Color(0xFFD32F2F);
+  static const _redTint = Color(0xFFFDEDED);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surfaceWhite,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        8,
+        24,
+        24 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Handle bar
+          Container(
+            width: 36,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 24),
+            decoration: BoxDecoration(
+              color: AppColors.borderStrong,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+
+          // Red warning icon
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: _redTint,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Icon(
+              Icons.location_off_rounded,
+              color: _red,
+              size: 32,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          Text(
+            'One more step needed',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.sora(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textHeading,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Red callout banner
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: _redTint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _red.withAlpha(80)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.warning_rounded, color: _red, size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Check-in is blocked without "Allow all the time" location access.',
+                    style: GoogleFonts.dmSans(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: _red,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          Text(
+            'Your Android version requires you to turn this on manually in Settings. Follow these steps:',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.dmSans(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+              height: 1.6,
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          _StepRow(step: '1', text: 'Tap "Open Settings" below', accent: _red),
+          const SizedBox(height: 10),
+          _StepRow(
+              step: '2',
+              text: 'Tap "Location" in the app settings',
+              accent: _red),
+          const SizedBox(height: 10),
+          _StepRow(
+              step: '3',
+              text: 'Select "Allow all the time"',
+              accent: _red),
+          const SizedBox(height: 10),
+          _StepRow(
+              step: '4',
+              text: 'Return to $appName and tap Check in again',
+              accent: _red),
+          const SizedBox(height: 24),
+
+          // Open Settings button — red to reinforce urgency
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () => Navigator.pop(context, true),
+              icon: const Icon(Icons.settings_rounded, size: 18),
+              label: Text(
+                'Open Settings',
+                style: GoogleFonts.dmSans(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _red,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                elevation: 0,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                foregroundColor: AppColors.textSecondary,
+              ),
+              child: Text(
+                'Not now',
+                style: GoogleFonts.dmSans(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepRow extends StatelessWidget {
+  final String step;
+  final String text;
+  final Color accent;
+  const _StepRow({required this.step, required this.text, required this.accent});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: accent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Center(
+            child: Text(
+              step,
+              style: GoogleFonts.dmSans(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              text,
+              style: GoogleFonts.dmSans(
+                fontSize: 13,
+                color: AppColors.textBody,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

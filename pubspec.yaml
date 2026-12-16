@@ -39,6 +39,7 @@ dependencies:
   path: ^1.9.1
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
+  device_info_plus: ^12.4.0
 
 dev_dependencies:
   flutter_test:
