@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'core/theme.dart';
 import 'features/attendance/screens/home_screen.dart';
+import 'features/leads/screens/leads_screen.dart';
+import 'features/contacts/screens/contacts_screen.dart';
 import 'features/profile/screens/profile_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -30,7 +32,9 @@ class _MainShellState extends State<MainShell> {
       body: Stack(
         children: [
           _tab(0, const HomeScreen()),
-          _tab(1, const ProfileScreen()),
+          _tab(1, const LeadsScreen()),
+          _tab(2, const ContactsScreen()),
+          _tab(3, const ProfileScreen()),
         ],
       ),
       bottomNavigationBar: SafeArea(
@@ -61,11 +65,25 @@ class _MainShellState extends State<MainShell> {
                 onTap: () => setState(() => _index = 0),
               ),
               _NavItem(
+                icon: Icons.leaderboard_outlined,
+                selectedIcon: Icons.leaderboard_rounded,
+                label: 'Leads',
+                selected: _index == 1,
+                onTap: () => setState(() => _index = 1),
+              ),
+              _NavItem(
+                icon: Icons.contacts_outlined,
+                selectedIcon: Icons.contacts_rounded,
+                label: 'Contacts',
+                selected: _index == 2,
+                onTap: () => setState(() => _index = 2),
+              ),
+              _NavItem(
                 icon: Icons.person_outline_rounded,
                 selectedIcon: Icons.person_rounded,
                 label: 'Profile',
-                selected: _index == 1,
-                onTap: () => setState(() => _index = 1),
+                selected: _index == 3,
+                onTap: () => setState(() => _index = 3),
               ),
             ],
           ),
@@ -113,7 +131,7 @@ class _NavItem extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   color: color,
                 ),
