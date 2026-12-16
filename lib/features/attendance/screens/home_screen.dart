@@ -4,6 +4,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../../core/permissions/location_permission_provider.dart';
+import '../../../core/permissions/location_permission_state.dart';
 import '../../../core/theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/format.dart';
@@ -68,11 +69,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _refreshAttendance();
       context.read<LocationQueueProvider>().syncNow();
-      // Re-check permission after the user returns from Settings.
-      // The LocationPermissionProvider also refreshes on resume; delay so its
-      // async _refresh() completes before we read the updated level.
+      // Re-check permission only if the user just returned from Settings
+      // (they tapped "Open Settings" in the check-in flow).
       Future.delayed(const Duration(milliseconds: 600), () {
-        if (mounted) _promptForPermission();
+        if (mounted) _promptIfAwaitingSettings();
       });
     }
   }
@@ -89,18 +89,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ]);
     if (!mounted) return;
     await _ensureLiveSharing();
-    // Show "allow all the time" popup if location permission is insufficient.
-    // Small delay so the screen is fully painted before the dialog appears.
-    if (mounted) {
-      Future.delayed(const Duration(milliseconds: 400), () {
-        if (mounted) _promptForPermission();
-      });
-    }
   }
 
-  /// The "check-in is blocked" popup is only for off-duty users. On duty, the
-  /// sharing-stopped view says what to do.
-  void _promptForPermission() {
+  /// Only re-shows the blocked dialog if the user had previously tapped
+  /// "Open Settings" and just returned without granting full permission.
+  void _promptIfAwaitingSettings() {
+    final perm = context.read<LocationPermissionProvider>();
+    if (!perm.state.awaitingSettingsReturn) return;
+    if (perm.state.level == LocationPermissionLevel.full) return;
     final status = context.read<AttendanceProvider>().state.sessionStatus;
     if (status == SessionStatus.active || _sharingLeftOn) return;
     runStartupPermissionCheck(context);

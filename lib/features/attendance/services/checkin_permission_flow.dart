@@ -112,7 +112,6 @@ Future<void> runStartupPermissionCheck(BuildContext context) async {
   // Skip while the initial permission probe is still running, or if already granted.
   if (level == LocationPermissionLevel.unknown) return;
   if (level == LocationPermissionLevel.full) return;
-  if (perm.state.awaitingSettingsReturn) return;
 
   final openSettings = await showAllTheTimeRequiredPopup(
     context,
