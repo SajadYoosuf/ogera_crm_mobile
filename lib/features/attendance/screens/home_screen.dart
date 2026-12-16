@@ -286,7 +286,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             onCheckIn: _onCheckinTap,
                             isLoading: att.isLoading || _checkingIn,
                           )
-                        : null,
+                        : isUnknown
+                            ? const _LoadingFooter()
+                            : null,
                   ),
                   const SizedBox(height: 10),
                   if (isActive) ...[
@@ -613,6 +615,38 @@ class _CheckinFooter extends StatelessWidget {
             color: AppColors.accentGreen,
             onConfirmed: onCheckIn,
             enabled: !isLoading,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Loading footer (shown while session status is still unknown) ──────────
+
+class _LoadingFooter extends StatelessWidget {
+  const _LoadingFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+      child: Column(
+        children: [
+          const RepaintBoundary(
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: AppColors.accentGreen,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Loading your session…',
+            style: GoogleFonts.dmSans(fontSize: 13, color: AppColors.textMuted),
           ),
         ],
       ),
