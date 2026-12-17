@@ -95,17 +95,14 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
         title: const Text('Add Lead'),
         leading: const BackButton(),
       ),
+      // Form is always visible immediately — no full-screen spinner.
+      // Dropdowns are disabled while lookups are loading so the user
+      // can fill in the text fields (phone, name) right away.
       body: Consumer<LeadFormProvider>(
         builder: (context, form, _) {
-          if (form.lookupsLoading) {
-            return const Center(
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation(AppColors.accentGreen),
-              ),
-            );
-          }
-
-          final noCacheYet = form.sources.isEmpty &&
+          final loading = form.lookupsLoading;
+          final noCacheYet = !loading &&
+              form.sources.isEmpty &&
               form.statuses.isEmpty &&
               form.branches.isEmpty;
 
@@ -116,6 +113,7 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // ── Offline warning (only after loading finishes) ──────────
                   if (noCacheYet)
                     Container(
                       margin: const EdgeInsets.only(bottom: 16),
@@ -123,7 +121,8 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFF8E1),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFD97706).withAlpha(60)),
+                        border: Border.all(
+                            color: const Color(0xFFD97706).withAlpha(60)),
                       ),
                       child: const Row(
                         children: [
@@ -141,7 +140,7 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                       ),
                     ),
 
-                  // ── Phone ─────────────────────────────────────────────────
+                  // ── Phone ──────────────────────────────────────────────────
                   _SectionLabel('Phone *'),
                   const SizedBox(height: 6),
                   IntlPhoneField(
@@ -181,8 +180,8 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                   _SectionLabel('Last name'),
                   const SizedBox(height: 6),
                   TextFormField(
-                    decoration:
-                        const InputDecoration(hintText: 'Last name (optional)'),
+                    decoration: const InputDecoration(
+                        hintText: 'Last name (optional)'),
                     textCapitalization: TextCapitalization.words,
                     onSaved: (v) => _lastName = v?.trim() ?? '',
                   ),
@@ -191,37 +190,43 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                   // ── Lead source ───────────────────────────────────────────
                   _SectionLabel('Lead source'),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<int>(
-                    value: _sourceId,
-                    decoration:
-                        const InputDecoration(hintText: 'Select source'),
-                    items: form.sources
-                        .map((s) => DropdownMenuItem(
-                              value: s.id,
-                              child: Text(s.name),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setState(() => _sourceId = v),
-                  ),
+                  if (loading)
+                    _LoadingDropdown(hint: 'Loading sources…')
+                  else
+                    DropdownButtonFormField<int>(
+                      value: _sourceId,
+                      decoration:
+                          const InputDecoration(hintText: 'Select source'),
+                      items: form.sources
+                          .map((s) => DropdownMenuItem(
+                                value: s.id,
+                                child: Text(s.name),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setState(() => _sourceId = v),
+                    ),
                   const SizedBox(height: 14),
 
                   // ── Branch ────────────────────────────────────────────────
                   _SectionLabel('Branch *'),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<int>(
-                    value: _branchId,
-                    decoration:
-                        const InputDecoration(hintText: 'Select branch'),
-                    items: form.branches
-                        .map((b) => DropdownMenuItem(
-                              value: b.id,
-                              child: Text(b.name),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setState(() => _branchId = v),
-                    validator: (v) =>
-                        v == null ? 'Branch is required' : null,
-                  ),
+                  if (loading)
+                    _LoadingDropdown(hint: 'Loading branches…')
+                  else
+                    DropdownButtonFormField<int>(
+                      value: _branchId,
+                      decoration:
+                          const InputDecoration(hintText: 'Select branch'),
+                      items: form.branches
+                          .map((b) => DropdownMenuItem(
+                                value: b.id,
+                                child: Text(b.name),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setState(() => _branchId = v),
+                      validator: (v) =>
+                          v == null ? 'Branch is required' : null,
+                    ),
                   const SizedBox(height: 14),
 
                   // ── Address ───────────────────────────────────────────────
@@ -255,16 +260,12 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                       ),
                       suffixIconConstraints: const BoxConstraints(),
                     ),
-                    controller: _address != null
-                        ? (TextEditingController(text: _address)
-                          ..selection = TextSelection.collapsed(
-                              offset: _address!.length))
-                        : null,
+                    initialValue: _address,
                     onChanged: (v) {
                       _address = v.trim().isEmpty ? null : v.trim();
                     },
-                    onSaved: (v) =>
-                        _address = v?.trim().isEmpty == true ? null : v?.trim(),
+                    onSaved: (v) => _address =
+                        v?.trim().isEmpty == true ? null : v?.trim(),
                   ),
                   const SizedBox(height: 14),
 
@@ -283,10 +284,7 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed:
-                          (form.isSubmitting || noCacheYet && _branchId == null)
-                              ? null
-                              : _submit,
+                      onPressed: form.isSubmitting ? null : _submit,
                       child: form.isSubmitting
                           ? const SizedBox(
                               height: 20,
@@ -306,6 +304,43 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+// ── Small loading placeholder for dropdowns ────────────────────────────────
+
+class _LoadingDropdown extends StatelessWidget {
+  const _LoadingDropdown({required this.hint});
+
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceWhite,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderStrong),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation(AppColors.accentGreen),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(hint,
+              style: const TextStyle(
+                  fontSize: 15, color: AppColors.textMuted)),
+        ],
       ),
     );
   }

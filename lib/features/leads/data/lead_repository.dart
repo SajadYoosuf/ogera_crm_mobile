@@ -11,7 +11,18 @@ class LeadRepository {
   final _cache = leadLookupCache;
   final _address = AddressService();
 
-  // ── List ───────────────────────────────────────────────────────────────────
+  // Returns true only for genuine network failures (no connectivity / DNS).
+  // Server errors (4xx/5xx) have a response body, so they return false and
+  // must be rethrown so the caller surfaces the real backend message.
+  static bool _isNetworkFailure(DioException e) {
+    if (e.response != null) return false;
+    return e.type == DioExceptionType.connectionError ||
+        e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.sendTimeout ||
+        e.type == DioExceptionType.receiveTimeout;
+  }
+
+  // List
 
   Future<({List<LeadModel> leads, bool fromCache})> loadList(
       {LeadFilters? filters, int skip = 0, int limit = 30}) async {
@@ -27,15 +38,17 @@ class LeadRepository {
     } on DioException {
       if (skip > 0) return (leads: <LeadModel>[], fromCache: true);
       final drafts = await _db.getPendingDrafts();
-      return (leads: drafts.map((d) => d.toLeadModel()).toList(), fromCache: true);
+      return (
+        leads: drafts.map((d) => d.toLeadModel()).toList(),
+        fromCache: true
+      );
     }
   }
 
-  // ── Create / queue ─────────────────────────────────────────────────────────
+  // Create / queue
 
   Future<({bool saved, bool queued})> createOrQueue(LeadDraft draft) async {
     try {
-      // Try geocode if we have coords but no address yet
       if (draft.latitude != null &&
           draft.longitude != null &&
           (draft.address == null || draft.address!.startsWith('GPS:'))) {
@@ -49,9 +62,10 @@ class LeadRepository {
       await _api.createLead(draft);
       return (saved: true, queued: false);
     } on DioException catch (e) {
-      if (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.unknown ||
-          e.response == null) {
+      // Queue offline only for genuine network failures (no response).
+      // Server-side errors (4xx/5xx) have a response; rethrow them so the
+      // caller can display the backend validation message to the user.
+      if (_isNetworkFailure(e)) {
         await _db.insertDraft(draft);
         return (saved: false, queued: true);
       }
@@ -59,18 +73,17 @@ class LeadRepository {
     }
   }
 
-  // ── Update ─────────────────────────────────────────────────────────────────
+  // Update
 
   Future<LeadModel> updateLead(int id, Map<String, dynamic> fields) =>
       _api.updateLead(id, fields);
 
-  // ── Sync pending drafts ────────────────────────────────────────────────────
+  // Sync pending drafts
 
   Future<int> syncPending() async {
     final pending = await _db.getPendingDrafts();
     int synced = 0;
     for (final draft in pending) {
-      // Deferred geocode
       if (!draft.addressResolved &&
           draft.latitude != null &&
           draft.longitude != null) {
@@ -89,17 +102,17 @@ class LeadRepository {
         synced++;
       } on DioException catch (e) {
         if (e.response?.statusCode == 409) {
-          // Already exists on server — mark synced anyway
+          // Already exists on server; mark synced anyway
           await _db.markSynced(draft.localId!);
           synced++;
         }
-        // Network still down — leave for next attempt
+        // Still offline or server error: leave draft for next attempt
       }
     }
     return synced;
   }
 
-  // ── Lookup lists ───────────────────────────────────────────────────────────
+  // Lookup lists
 
   Future<void> refreshLookupsIfStale({bool force = false}) async {
     final tasks = <Future>[];

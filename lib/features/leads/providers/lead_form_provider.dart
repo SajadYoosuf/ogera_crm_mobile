@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import '../data/lead_model.dart';
@@ -34,6 +35,29 @@ class LeadFormProvider extends ChangeNotifier {
     }
   }
 
+  // Extract the human-readable error from a backend DioException.
+  // Backend format: {"detail": "<one plain sentence>"} on 422/400/409.
+  static String _extractDioError(DioException e) {
+    final data = e.response?.data;
+    if (data is Map) {
+      final detail = data['detail'];
+      if (detail is String && detail.isNotEmpty) return detail;
+      // Pydantic returns a list of errors on 422 in some cases
+      if (detail is List && detail.isNotEmpty) {
+        final first = detail.first;
+        if (first is Map) {
+          final msg = first['msg'] ?? first['message'];
+          if (msg is String) return msg;
+        }
+      }
+    }
+    final status = e.response?.statusCode;
+    if (status == 409) return 'A lead with this phone number already exists.';
+    if (status == 422) return 'Invalid input. Please check the form.';
+    if (status == 403) return 'You do not have permission to create leads.';
+    return 'Failed to save lead. Please try again.';
+  }
+
   Future<void> loadLookups({bool forceRefresh = false}) async {
     _lookupsLoading = true;
     _emit();
@@ -44,7 +68,7 @@ class LeadFormProvider extends ChangeNotifier {
       _branches = await _repo.getBranches();
       _error = null;
     } catch (_) {
-      // Load from cache even if refresh failed
+      // Refresh failed (offline). Load whatever is in the cache.
       _sources = await _repo.getSources();
       _statuses = await _repo.getStatuses();
       _branches = await _repo.getBranches();
@@ -61,7 +85,11 @@ class LeadFormProvider extends ChangeNotifier {
     try {
       final result = await _repo.createOrQueue(draft);
       return result.queued ? LeadFormResult.queued : LeadFormResult.saved;
-    } catch (e) {
+    } on DioException catch (e) {
+      // Surface the actual backend message (validation error, duplicate, etc.)
+      _error = _extractDioError(e);
+      return LeadFormResult.failed;
+    } catch (_) {
       _error = 'Failed to save lead. Please try again.';
       return LeadFormResult.failed;
     } finally {
@@ -77,7 +105,10 @@ class LeadFormProvider extends ChangeNotifier {
     try {
       final updated = await _repo.updateLead(id, fields);
       return updated;
-    } catch (e) {
+    } on DioException catch (e) {
+      _error = _extractDioError(e);
+      return null;
+    } catch (_) {
       _error = 'Failed to update lead.';
       return null;
     } finally {
