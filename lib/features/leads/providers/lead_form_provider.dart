@@ -1,4 +1,4 @@
-import 'package:dio/dio.dart';
+﻿import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import '../data/lead_model.dart';
@@ -59,19 +59,30 @@ class LeadFormProvider extends ChangeNotifier {
   }
 
   Future<void> loadLookups({bool forceRefresh = false}) async {
-    _lookupsLoading = true;
-    _emit();
+    // Load cache immediately — no spinner if data already exists.
+    _sources = await _repo.getSources();
+    _statuses = await _repo.getStatuses();
+    _branches = await _repo.getBranches();
+
+    final cacheEmpty =
+        _sources.isEmpty || _statuses.isEmpty || _branches.isEmpty;
+
+    if (cacheEmpty) {
+      // First run: nothing to show yet, show loading state.
+      _lookupsLoading = true;
+      _emit();
+    }
+    // If cache has data we already emitted implicitly; refresh silently in
+    // background and re-emit when done (dropdowns swap without a spinner).
+
     try {
-      await _repo.refreshLookupsIfStale(force: forceRefresh);
+      await _repo.refreshLookupsIfStale(force: forceRefresh || cacheEmpty);
       _sources = await _repo.getSources();
       _statuses = await _repo.getStatuses();
       _branches = await _repo.getBranches();
       _error = null;
     } catch (_) {
-      // Refresh failed (offline). Load whatever is in the cache.
-      _sources = await _repo.getSources();
-      _statuses = await _repo.getStatuses();
-      _branches = await _repo.getBranches();
+      // Offline and cache is empty — nothing more we can do.
     } finally {
       _lookupsLoading = false;
       _emit();

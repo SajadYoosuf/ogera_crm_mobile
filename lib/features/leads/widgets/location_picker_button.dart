@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../../core/theme.dart';
 import '../../../core/permissions/location_permission_service.dart';
@@ -61,18 +61,33 @@ class _LocationPickerButtonState extends State<LocationPickerButton> {
     Position? position;
     String? address;
 
+    // GPS works offline (satellite signal). Keep these two steps separate so
+    // a reverse-geocode failure never hides a valid GPS fix.
     try {
       position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 20),
         ),
       );
-      // Try reverse geocode (may fail offline)
-      address = await _addrService.reverseGeocode(
-          position.latitude, position.longitude);
     } catch (_) {
-      // position may still be set from a partial result
+      // getCurrentPosition failed (cold start timeout, etc.).
+      // Fall back to the last cached position — works fully offline.
+      try {
+        position = await Geolocator.getLastKnownPosition();
+      } catch (_) {
+        // no cached position either
+      }
+    }
+
+    // Try reverse geocode only if we have coords (may fail offline).
+    if (position != null) {
+      try {
+        address = await _addrService.reverseGeocode(
+            position.latitude, position.longitude);
+      } catch (_) {
+        // offline — address remains null; GPS fallback label is used below
+      }
     }
 
     if (!mounted) return;

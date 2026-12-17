@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:intl_phone_field/intl_phone_field.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme.dart';
@@ -30,14 +30,22 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
   double? _lat;
   double? _lng;
   bool _addressResolved = false;
+  late final TextEditingController _addressCtrl;
 
   @override
   void initState() {
     super.initState();
     _branchId = widget.defaultBranchId;
+    _addressCtrl = TextEditingController(text: _address);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<LeadFormProvider>().loadLookups();
     });
+  }
+
+  @override
+  void dispose() {
+    _addressCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _submit() async {
@@ -243,6 +251,7 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                             setState(() {
                               _address = addr;
                               _addressResolved = true;
+                              _addressCtrl.text = addr;
                             });
                           },
                           onCoordsStored: (lat, lng) {
@@ -251,8 +260,10 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                               _lng = lng;
                               if (_address == null ||
                                   _address!.startsWith('GPS:')) {
-                                _address =
+                                final gps =
                                     'GPS: ${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+                                _address = gps;
+                                _addressCtrl.text = gps;
                               }
                             });
                           },
@@ -260,7 +271,7 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
                       ),
                       suffixIconConstraints: const BoxConstraints(),
                     ),
-                    initialValue: _address,
+                    controller: _addressCtrl,
                     onChanged: (v) {
                       _address = v.trim().isEmpty ? null : v.trim();
                     },
