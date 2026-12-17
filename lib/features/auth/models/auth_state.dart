@@ -23,7 +23,14 @@ class AuthState {
     this.isLoading = false,
   });
 
-  bool get isFieldStaff => roleSlug == 'sales_executive';
+  // Roles that use the field map (GPS check-in, location tracking).
+  bool get hasFieldMap =>
+      roleSlug == 'sales_executive' || roleSlug == 'field_executive';
+
+  // Legacy alias kept so existing callers don't break.
+  bool get isFieldStaff => hasFieldMap;
+
+  bool get isTeleCaller => roleSlug == 'tele_caller';
 
   AuthState copyWith({
     AuthStatus? status,

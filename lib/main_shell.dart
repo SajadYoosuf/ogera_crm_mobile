@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import 'core/theme.dart';
+import 'features/auth/providers/auth_provider.dart';
 import 'features/attendance/screens/home_screen.dart';
 import 'features/leads/screens/leads_screen.dart';
-import 'features/contacts/screens/contacts_screen.dart';
 import 'features/profile/screens/profile_screen.dart';
 
 class MainShell extends StatefulWidget {
@@ -15,9 +17,7 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
 
-  // Builds one tab slot: state is kept alive (Offstage), but tickers
-  // (AnimationControllers, etc.) are paused when the tab is not active
-  // (TickerMode). IndexedStack does the Offstage part but not TickerMode.
+  // Keeps state alive (Offstage) and pauses tickers on hidden tabs (TickerMode).
   Widget _tab(int index, Widget child) {
     final active = _index == index;
     return TickerMode(
@@ -28,13 +28,16 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
+    final hasFieldMap = context.select<AuthProvider, bool>(
+      (p) => p.state.hasFieldMap,
+    );
+
     return Scaffold(
       body: Stack(
         children: [
-          _tab(0, const HomeScreen()),
+          _tab(0, hasFieldMap ? const HomeScreen() : const _BlankHomeScreen()),
           _tab(1, const LeadsScreen()),
-          _tab(2, const ContactsScreen()),
-          _tab(3, const ProfileScreen()),
+          _tab(2, const ProfileScreen()),
         ],
       ),
       bottomNavigationBar: SafeArea(
@@ -72,24 +75,98 @@ class _MainShellState extends State<MainShell> {
                 onTap: () => setState(() => _index = 1),
               ),
               _NavItem(
-                icon: Icons.contacts_outlined,
-                selectedIcon: Icons.contacts_rounded,
-                label: 'Contacts',
-                selected: _index == 2,
-                onTap: () => setState(() => _index = 2),
-              ),
-              _NavItem(
                 icon: Icons.person_outline_rounded,
                 selectedIcon: Icons.person_rounded,
                 label: 'Profile',
-                selected: _index == 3,
-                onTap: () => setState(() => _index = 3),
+                selected: _index == 2,
+                onTap: () => setState(() => _index = 2),
               ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+// Shown to tele callers on the Home tab — no location or check-in features.
+class _BlankHomeScreen extends StatelessWidget {
+  const _BlankHomeScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final name = context.select<AuthProvider, String?>(
+      (p) => p.state.name,
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.bodyBg,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Green header matching the rest of the app
+          Container(
+            color: AppColors.deepGreen,
+            padding: EdgeInsets.only(
+              top: MediaQuery.paddingOf(context).top + 16,
+              left: 20,
+              right: 20,
+              bottom: 24,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _greeting(),
+                  style: GoogleFonts.dmSans(
+                    fontSize: 14,
+                    color: Colors.white70,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  name ?? 'Welcome',
+                  style: GoogleFonts.sora(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Expanded(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.headset_mic_outlined,
+                    size: 56,
+                    color: AppColors.textMuted,
+                  ),
+                  SizedBox(height: 16),
+                  Text(
+                    'Your leads are in the Leads tab.',
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 }
 
