@@ -4,7 +4,7 @@ class AppConstants {
   //   flutter run --dart-define=API_BASE_URL=http://192.168.0.103:8000/api/v1
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:8000/api/v1',
+    defaultValue: 'https://api.crm.ogera.biz/api/v1',
   );
 
   // Attendance endpoints
@@ -25,8 +25,15 @@ class AppConstants {
   static const String passwordResetVerifyPath = '/auth/password-reset/verify';
   static const String passwordResetConfirmPath = '/auth/password-reset/reset';
 
+
+  // Leads endpoints
+  static const String leadsPath = '/leads';
+  static const String leadSourcesPath = '/lead-sources';
+  static const String leadStatusesPath = '/leads/statuses';
+  static const String branchesPath = '/branches';
   // Location tracking
   static const int locationDistanceThresholdMeters = 50;
   static const int locationAddressRefreshSeconds = 30;
   static const int connectionLostThresholdSeconds = 180; // 3 min
 }
+

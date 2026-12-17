@@ -40,6 +40,8 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
   device_info_plus: ^12.4.0
+  intl_phone_field: ^3.2.0
+  shared_preferences: ^2.3.0
 
 dev_dependencies:
   flutter_test:

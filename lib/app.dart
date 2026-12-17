@@ -8,6 +8,8 @@ import 'features/attendance/providers/attendance_provider.dart';
 import 'features/attendance/providers/location_queue_provider.dart';
 import 'main_shell.dart';
 import 'core/permissions/location_permission_provider.dart';
+import 'features/leads/providers/lead_list_provider.dart';
+import 'features/leads/providers/lead_form_provider.dart';
 
 class OgeraCrmApp extends StatelessWidget {
   const OgeraCrmApp({super.key});
@@ -20,6 +22,8 @@ class OgeraCrmApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AttendanceProvider()),
         ChangeNotifierProvider(create: (_) => LocationQueueProvider()),
         ChangeNotifierProvider(create: (_) => LocationPermissionProvider()),
+        ChangeNotifierProvider(create: (_) => LeadListProvider()),
+        ChangeNotifierProvider(create: (_) => LeadFormProvider()),
       ],
       child: MaterialApp(
         title: 'Ogera CRM',
@@ -92,4 +96,5 @@ class _SplashScreen extends StatelessWidget {
     );
   }
 }
+
 
