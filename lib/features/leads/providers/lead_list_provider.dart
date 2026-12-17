@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import '../data/lead_model.dart';
@@ -65,8 +65,11 @@ class LeadListProvider extends ChangeNotifier {
       if (refresh) {
         _leads = newLeads;
       } else {
-        // Remove any old draft duplicates then append
-        _leads = [..._leads.where((l) => !l.isDraft), ...newLeads];
+        // Keep offline drafts pinned at top; append new remote leads after existing remote leads.
+        final drafts = _leads.where((l) => l.isDraft).toList();
+        final remote = _leads.where((l) => !l.isDraft).toList();
+        final newRemote = newLeads.where((l) => !l.isDraft).toList();
+        _leads = [...drafts, ...remote, ...newRemote];
       }
 
       _hasMore = newLeads.where((l) => !l.isDraft).length >= _pageSize;
@@ -99,12 +102,16 @@ class LeadListProvider extends ChangeNotifier {
   }
 
   Future<void> syncDrafts() async {
-    final count = await _repo.syncPending();
-    if (count > 0) {
-      await loadLeads(refresh: true);
-    } else {
-      _pendingDrafts = await _repo.pendingDraftCount();
-      _emit();
+    try {
+      final count = await _repo.syncPending();
+      if (count > 0) {
+        await loadLeads(refresh: true);
+      } else {
+        _pendingDrafts = await _repo.pendingDraftCount();
+        _emit();
+      }
+    } catch (_) {
+      // Sync failed (offline or server error) — leave pending count as-is.
     }
   }
 

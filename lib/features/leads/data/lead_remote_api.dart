@@ -1,4 +1,4 @@
-import '../../../core/api_client.dart';
+﻿import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
 import 'lead_model.dart';
 
@@ -89,7 +89,7 @@ class LeadRemoteApi {
 
   Future<List<LeadSource>> fetchSources() async {
     final res = await apiClient.get(AppConstants.leadSourcesPath);
-    final list = res.data is List ? res.data as List : res.data['items'] as List;
+    final list = res.data is List ? res.data as List : (res.data['items'] as List? ?? []);
     return list
         .map((e) => LeadSource.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -97,7 +97,7 @@ class LeadRemoteApi {
 
   Future<List<LeadStatus>> fetchStatuses() async {
     final res = await apiClient.get(AppConstants.leadStatusesPath);
-    final list = res.data is List ? res.data as List : res.data['items'] as List;
+    final list = res.data is List ? res.data as List : (res.data['items'] as List? ?? []);
     return list
         .map((e) => LeadStatus.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -105,7 +105,7 @@ class LeadRemoteApi {
 
   Future<List<LeadBranch>> fetchBranches() async {
     final res = await apiClient.get(AppConstants.branchesPath);
-    final list = res.data is List ? res.data as List : res.data['items'] as List;
+    final list = res.data is List ? res.data as List : (res.data['items'] as List? ?? []);
     return list
         .map((e) => LeadBranch.fromJson(e as Map<String, dynamic>))
         .toList();
